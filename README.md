@@ -8,10 +8,10 @@
 - **Sandbox:** безопасная самопроверка доступности стандартных путей песочницы.
 - **USB Log:** поток структурированных `os.Logger` сообщений (`subsystem: dev.besiple.altworld`), который скрипт на Linux читает через `idevicesyslog`.
 
-## Сборка `.ipa` через GitHub Actions
-1. Запушь этот репозиторий на GitHub (`main`).
-2. Открой вкладку **Actions** → workflow **Build Unsigned IPA** соберёт `AltWorld-unsigned.ipa` через `xcodegen` + `xcodebuild`.
-3. Скачай артефакт `AltWorld-unsigned-ipa`, распакуй и подпиши/установи на iPhone через Feather или другой стандартный подписыватель.
+## Альфа-релизы и сборка `.ipa`
+1. Каждый коммит в `main` автоматически собирает `AltWorld-unsigned.ipa` в GitHub Actions и обновляет rolling pre-release под тегом **`alpha`**.
+2. Готовый `.ipa` всегда доступен в разделе **Releases → `alpha`** (и в артефактах Actions `AltWorld-unsigned-ipa`).
+3. Подпиши и установи файл на iPhone через Feather или другой стандартный подписыватель.
 
 ## Приём логов на Linux
 ```bash
