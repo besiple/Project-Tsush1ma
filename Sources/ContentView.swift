@@ -44,6 +44,7 @@ struct ContentView: View {
             List {
                 if let m = store.metrics {
                     Section("Live Telemetry") {
+                        MetricRow(title: "Bundle ID", value: m.bundleIdentifier)
                         MetricRow(title: "iOS", value: m.osVersion)
                         MetricRow(title: "Machine", value: m.machine)
                         MetricRow(title: "Kernel", value: m.kernelRelease)
@@ -62,6 +63,8 @@ struct ContentView: View {
                 }
 
                 Section("USB Bridge Actions") {
+                    MetricRow(title: "Documents Sync", value: store.lastDocsSyncTime)
+
                     Button {
                         store.refreshAll(emitToUSB: true)
                     } label: {
@@ -70,6 +73,10 @@ struct ContentView: View {
 
                     Toggle(isOn: $store.heartbeatEnabled) {
                         Label("5s USB Heartbeat", systemImage: "waveform.path.ecg")
+                    }
+
+                    Toggle(isOn: $store.keepScreenAwake) {
+                        Label("Keep Screen Awake", systemImage: "sun.max")
                     }
 
                     Button {
@@ -159,7 +166,7 @@ struct ContentView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    Text("Linux filter: ./sync_iphone_logs.sh --live --filter dev.besiple.altworld")
+                    Text("Linux filter: ../ios27_diff/sync_iphone_logs.sh --live --filter AltWorld")
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }

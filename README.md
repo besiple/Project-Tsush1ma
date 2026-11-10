@@ -15,5 +15,7 @@
 
 ## Приём логов на Linux
 ```bash
-../ios27_diff/sync_iphone_logs.sh --live --filter dev.besiple.altworld
+../ios27_diff/sync_iphone_logs.sh --live --filter AltWorld
+# или вытянуть telemetry.json / dyld_images.txt / session.log из Documents/ через afcclient:
+../ios27_diff/sync_iphone_logs.sh --docs
 ```
