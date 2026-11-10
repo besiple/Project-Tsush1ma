@@ -175,21 +175,9 @@ final class TelemetryService: ObservableObject {
 
         var uts = utsname()
         uname(&uts)
-        let machine = withUnsafePointer(to: &uts.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: uts.machine)) {
-                String(cString: $0)
-            }
-        }
-        let release = withUnsafePointer(to: &uts.release) {
-            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: uts.release)) {
-                String(cString: $0)
-            }
-        }
-        let version = withUnsafePointer(to: &uts.version) {
-            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: uts.version)) {
-                String(cString: $0)
-            }
-        }
+        let machine = Self.cString(from: uts.machine)
+        let release = Self.cString(from: uts.release)
+        let version = Self.cString(from: uts.version)
 
         var vmInfo = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -271,6 +259,14 @@ final class TelemetryService: ObservableObject {
                 readable: fm.isReadableFile(atPath: path),
                 writable: fm.isWritableFile(atPath: path)
             )
+        }
+    }
+
+    private static func cString<T>(from tuple: T) -> String {
+        withUnsafeBytes(of: tuple) { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let prefix = bytes.prefix { $0 != 0 }
+            return String(decoding: prefix, as: UTF8.self)
         }
     }
 }
