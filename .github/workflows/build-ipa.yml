@@ -60,6 +60,7 @@ jobs:
           set -euo pipefail
           {
             APP_PATH="$PWD/build/AltWorld.xcarchive/Products/Applications/AltWorld.app"
+            IPA_PATH="$PWD/build/AltWorld.ipa"
             test -d "$APP_PATH"
             test -f "$APP_PATH/Frameworks/libxpf.dylib"
             test -f "$APP_PATH/Frameworks/libgrabkernel2.dylib"
@@ -69,7 +70,7 @@ jobs:
             ldid -e "$APP_PATH/AltWorld" | head -60
             rm -rf build/ipa && mkdir -p build/ipa/Payload
             cp -R "$APP_PATH" build/ipa/Payload/
-            (cd build/ipa && zip -qry "$PWD/build/AltWorld.ipa" Payload)
+            (cd build/ipa && zip -qry "$IPA_PATH" Payload)
           } 2>&1 | tee -a /tmp/ci-build.log
 
       - name: Publish CI log branch on failure
