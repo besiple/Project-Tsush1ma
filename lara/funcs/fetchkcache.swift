@@ -55,31 +55,35 @@ private let awCryptexCoreServices = "/private/preboot/Cryptexes/OS/System/Librar
 
 private func awPickFakePath() -> String? {
     let used = awUsedFakePaths()
-    var cands: [String] = [
-        awCryptexCoreServices + "/SystemVersion.plist",
-        awCryptexCoreServices + "/OSInfo.plist",
-        awCryptexCoreServices + "/EffectiveVersion.plist",
-        "/private/preboot/Cryptexes/OS/usr/lib/dyld",
-        "/private/preboot/Cryptexes/OS/System/Library/CoreServices/PlatformSupport.plist",
-        "/private/preboot/Cryptexes/OS/System/Library/CoreServices/FactoryVersion.plist",
-    ]
-    if let names = try? FileManager.default.contentsOfDirectory(atPath: awCryptexCoreServices) {
-        globallogger.log("(fakepath) CoreServices: \(names.joined(separator: ","))")
-        for n in names.sorted() where !n.hasPrefix(".") {
-            let p = awCryptexCoreServices + "/" + n
-            cands.append(p)
+    let cryptex = "/private/preboot/Cryptexes/OS"
+    var fresh: [String] = []
+    let dirs = [cryptex + "/usr/lib", cryptex + "/usr/libexec", awCryptexCoreServices]
+    for d in dirs {
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: d) {
+            globallogger.log("(fakepath) \(d): \(names.count) entries")
+            for n in names where !n.hasPrefix(".") {
+                let p = d + "/" + n
+                if !used.contains(p) { fresh.append(p) }
+            }
+        } else {
+            globallogger.log("(fakepath) listdir \(d) failed errno=\(errno)")
         }
-    } else {
-        globallogger.log("(fakepath) CoreServices listdir failed errno=\(errno)")
     }
-    // RestoreVersion.plist is used by older builds and is likely already cached.
-    cands.append(awCryptexCoreServices + "/RestoreVersion.plist")
-
-    for c in cands {
-        if used.contains(c) { continue }
+    // Random order so a reinstall (which drops the local used list) picks a
+    // different vnode with high probability and does not hit a stale UBC cache.
+    fresh.shuffle()
+    for c in fresh {
         if access(c, R_OK) == 0 {
             awMarkFakePathUsed(c)
             globallogger.log("(fakepath) picked \(c)")
+            return c
+        }
+    }
+    // Last resort: CoreServices plists.
+    for c in [awCryptexCoreServices + "/SystemVersion.plist", awCryptexCoreServices + "/RestoreVersion.plist"] {
+        if !used.contains(c) && access(c, R_OK) == 0 {
+            awMarkFakePathUsed(c)
+            globallogger.log("(fakepath) picked fallback \(c)")
             return c
         }
     }
