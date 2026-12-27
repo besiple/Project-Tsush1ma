@@ -54,20 +54,22 @@ func fetchkcache() -> Bool {
 
     unlink(outpath)
 
+    // Open the temp fd BEFORE the v_data swap; open() after the swap fails.
+    let src = open(fakeread, O_RDONLY)
+    if src < 0 {
+        globallogger.log("(fetchkcache) failed to open temp vnode")
+        return false
+    }
+
     var ogvn: UInt64 = 0
     var ogvd: UInt64 = 0
 
     let redirect = kcpath.withCString { kcCString in
-        vn_fileredirect(fakeread, kcCString, &ogvn, &ogvd)
+        vn_fdredirect(src, kcCString, &ogvn, &ogvd)
     }
     if !redirect {
+        close(src)
         globallogger.log("(fetchkcache) failed to redirect vnode")
-        return false
-    }
-
-    let src = open(fakeread, O_RDONLY)
-    if src < 0 {
-        vn_fileunredirect(ogvn, ogvd)
         return false
     }
 
@@ -175,20 +177,21 @@ func copyPrebootFile(rel: String, outName: String) -> Bool {
 
     unlink(outpath)
 
-    var ogvn: UInt64 = 0
-    var ogvd: UInt64 = 0
-    let redirect = srcpath.withCString { cPath in
-        vn_fileredirect(fakeread, cPath, &ogvn, &ogvd)
-    }
-    if !redirect {
-        globallogger.log("(prebootfile) failed to redirect vnode for \(rel)")
+    // Open the temp fd BEFORE the v_data swap; open() after the swap fails.
+    let src = open(fakeread, O_RDONLY)
+    if src < 0 {
+        globallogger.log("(prebootfile) failed to open temp vnode for \(rel)")
         return false
     }
 
-    let src = open(fakeread, O_RDONLY)
-    if src < 0 {
-        vn_fileunredirect(ogvn, ogvd)
-        globallogger.log("(prebootfile) open source failed for \(rel)")
+    var ogvn: UInt64 = 0
+    var ogvd: UInt64 = 0
+    let redirect = srcpath.withCString { cPath in
+        vn_fdredirect(src, cPath, &ogvn, &ogvd)
+    }
+    if !redirect {
+        close(src)
+        globallogger.log("(prebootfile) failed to redirect vnode for \(rel)")
         return false
     }
     let dst = open(outpath, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
