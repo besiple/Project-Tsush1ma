@@ -89,7 +89,7 @@ struct ContentView: View {
                     }
                     if !mgr.dsstatus.isEmpty {
                         Text(mgr.dsstatus)
-                            .foregroundStyle(mgr.dsfailed ? .red : (mgr.dsready ? .green : .secondary))
+                            .foregroundColor(mgr.dsfailed ? .red : (mgr.dsready ? .green : .secondary))
                     }
                     if mgr.dsready {
                         InfoRow(title: "Kernel base", value: String(format: "0x%llx", mgr.kernbase), mono: true)
