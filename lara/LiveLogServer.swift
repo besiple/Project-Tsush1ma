@@ -137,6 +137,12 @@ final class LiveLogServer: ObservableObject {
                     self.sendJSON(connection, ["ok": rc == 0, "rc": Int(rc)])
                 }
             }
+        case "/research/log", "/ctl/research/log":
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("research.log")
+            let text = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            send(connection, status: "200 OK", type: "text/plain; charset=utf-8",
+                 body: Data(text.utf8))
         case "/ctl/research/resolve", "/ctl/resolve":
             ctlResolve(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/kread64", "/ctl/kread32":
