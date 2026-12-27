@@ -39,6 +39,9 @@ jobs:
           git submodule update --init --recursive --depth 1 2>&1 | tee -a /tmp/ci-build.log
           make output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
           ls -l output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
+          install_name_tool -id @rpath/libxpf.dylib output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
+          ldid -S output/ios/libxpf.dylib
+          otool -D output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
           cp output/ios/libxpf.dylib "$GITHUB_WORKSPACE/lara/lib/libxpf.dylib"
           lipo -info "$GITHUB_WORKSPACE/lara/lib/libxpf.dylib" 2>&1 | tee -a /tmp/ci-build.log
 
