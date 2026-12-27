@@ -30,6 +30,18 @@ jobs:
           brew install xcodegen ldid 2>&1 | tee -a /tmp/ci-build.log
           xcodebuild -version 2>&1 | tee -a /tmp/ci-build.log
 
+      - name: Build XPF (opa334/XPF main with SPTM/TXM support)
+        run: |
+          set -o pipefail
+          git clone https://github.com/opa334/XPF.git /tmp/XPF 2>&1 | tee -a /tmp/ci-build.log
+          cd /tmp/XPF
+          git checkout 9e12b8faa7444f6fe7f699aec6b6c96d151455d3 2>&1 | tee -a /tmp/ci-build.log
+          git submodule update --init --recursive --depth 1 2>&1 | tee -a /tmp/ci-build.log
+          make output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
+          ls -l output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
+          cp output/ios/libxpf.dylib "$GITHUB_WORKSPACE/lara/lib/libxpf.dylib"
+          lipo -info "$GITHUB_WORKSPACE/lara/lib/libxpf.dylib" 2>&1 | tee -a /tmp/ci-build.log
+
       - name: Generate Xcode project
         run: |
           set -o pipefail

@@ -304,6 +304,7 @@ final class LiveLogServer: ObservableObject {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
+            let fwOK = fetchsptmtxm()
             let present = aw_kcache_present()
             var ok = present
             if !present {
@@ -315,7 +316,7 @@ final class LiveLogServer: ObservableObject {
             let state = aw_kcache_present()
             DispatchQueue.main.async {
                 m.hasOffsets = ok
-                reply(["ok": ok, "step": present ? "resolve" : "fetch", "kernelcache": state])
+                reply(["ok": ok, "step": present ? "resolve" : "fetch", "kernelcache": state, "sptmTxm": fwOK])
             }
         }
     }
