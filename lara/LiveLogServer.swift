@@ -119,7 +119,7 @@ final class LiveLogServer: ObservableObject {
         head += "Cache-Control: no-store\r\n"
         head += "Connection: close\r\n\r\n"
         let data = Data(head.utf8) + body
-        connection.send(content: data, contentMode: .contentProcessed { _ in
+        connection.send(content: data, completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
