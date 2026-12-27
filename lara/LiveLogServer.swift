@@ -93,7 +93,9 @@ final class LiveLogServer: ObservableObject {
             return
         }
         let rawPath = String(parts[1])
-        let path = rawPath.components(separatedBy: "?").first ?? rawPath
+        let comps = rawPath.components(separatedBy: "?")
+        let path = comps.first ?? rawPath
+        let query = Self.queryParams(comps.count > 1 ? comps[1] : "")
 
         switch path {
         case "/", "/index.html":
@@ -106,9 +108,234 @@ final class LiveLogServer: ObservableObject {
         case "/status", "/status.json":
             send(connection, status: "200 OK", type: "application/json; charset=utf-8",
                  body: statusJSON())
+        case "/ctl/run", "/ctl/chain":
+            globallogger.log("[ctl] run full chain")
+            ctlRun { obj in self.sendJSON(connection, obj) }
+        case "/ctl/exploit":
+            globallogger.log("[ctl] exploit")
+            ctlExploit { obj in self.sendJSON(connection, obj) }
+        case "/ctl/vfs":
+            globallogger.log("[ctl] vfs")
+            ctlStep("vfs") { obj in self.sendJSON(connection, obj) }
+        case "/ctl/sbx":
+            globallogger.log("[ctl] sbx")
+            ctlStep("sbx") { obj in self.sendJSON(connection, obj) }
+        case "/ctl/rc":
+            globallogger.log("[ctl] rc")
+            ctlStep("rc") { obj in self.sendJSON(connection, obj) }
+        case "/ctl/research/fetchkc", "/ctl/fetchkc":
+            globallogger.log("[ctl] research fetchkc")
+            ctlFetchKC { obj in self.sendJSON(connection, obj) }
+        case "/ctl/research/xpf", "/ctl/xpf":
+            globallogger.log("[ctl] research xpf dump")
+            ctlXpfDump { obj in self.sendJSON(connection, obj) }
+        case "/ctl/research/resolve", "/ctl/resolve":
+            ctlResolve(query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/kread64", "/ctl/kread32":
+            ctlKread(path, query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/kwrite64", "/ctl/kwrite32":
+            ctlKwrite(path, query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/respring":
+            globallogger.log("[ctl] respring")
+            laramgr.shared.respring()
+            sendJSON(connection, ["ok": true, "result": "respring requested"])
         default:
             send(connection, status: "404 Not Found", type: "text/plain; charset=utf-8",
                  body: Data("not found\n".utf8))
+        }
+    }
+
+    private static func queryParams(_ raw: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for pair in raw.components(separatedBy: "&") where !pair.isEmpty {
+            let kv = pair.components(separatedBy: "=")
+            let key = kv[0].removingPercentEncoding ?? kv[0]
+            let val = kv.count > 1 ? (kv[1].removingPercentEncoding ?? kv[1]) : ""
+            out[key] = val
+        }
+        return out
+    }
+
+    private func sendJSON(_ connection: NWConnection, _ obj: [String: Any]) {
+        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]))
+            ?? Data("{}".utf8)
+        send(connection, status: "200 OK", type: "application/json; charset=utf-8", body: data)
+    }
+
+    private static func parseHex(_ text: String?) -> UInt64? {
+        guard var s = text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        if s.hasPrefix("0x") || s.hasPrefix("0X") { s.removeFirst(2) }
+        guard !s.isEmpty else { return nil }
+        return UInt64(s, radix: 16)
+    }
+
+    // MARK: - Control actions (driven from the cable via /ctl/...)
+
+    private func ctlRun(_ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        if m.dsready && m.vfsready && m.sbxready && m.rcready {
+            reply(["ok": true, "result": "already ready"])
+            return
+        }
+        if !m.dsready {
+            ctlExploit { obj in
+                if obj["ok"] as? Bool == true {
+                    self.ctlAfterExploit { o in reply(o) }
+                } else {
+                    reply(obj)
+                }
+            }
+            return
+        }
+        ctlAfterExploit { o in reply(o) }
+    }
+
+    private func ctlExploit(_ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        if m.dsready {
+            reply(["ok": true, "result": "exploit already ready"])
+            return
+        }
+        if m.dsrunning {
+            reply(["ok": false, "error": "exploit already running"])
+            return
+        }
+        offsets_init()
+        m.run { ok in
+            reply(["ok": ok, "step": "exploit", "status": m.dsstatus,
+                   "kernelBase": String(format: "0x%llx", m.kernbase),
+                   "kernelSlide": String(format: "0x%llx", m.kernslide)])
+        }
+    }
+
+    private func ctlAfterExploit(_ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        let doRc = {
+            if m.rcready {
+                reply(["ok": true, "result": "all ready"])
+                return
+            }
+            m.rcinit(process: "SpringBoard") { ok in
+                reply(["ok": ok, "step": "rc", "rcReady": m.rcready, "error": m.rcLastError ?? ""])
+            }
+        }
+        let doSbx = {
+            if m.sbxready {
+                doRc()
+                return
+            }
+            m.sbxescape { ok in
+                if ok { doRc() } else { reply(["ok": false, "step": "sbx"]) }
+            }
+        }
+        if m.vfsready {
+            doSbx()
+            return
+        }
+        m.vfsinit { ok in
+            if ok { doSbx() } else { reply(["ok": false, "step": "vfs"]) }
+        }
+    }
+
+    private func ctlStep(_ step: String, _ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        switch step {
+        case "vfs":
+            if m.vfsready { reply(["ok": true, "vfsReady": true]); return }
+            m.vfsinit { ok in reply(["ok": ok, "step": "vfs", "vfsReady": m.vfsready]) }
+        case "sbx":
+            if m.sbxready { reply(["ok": true, "sbxReady": true]); return }
+            m.sbxescape { ok in reply(["ok": ok, "step": "sbx", "sbxReady": m.sbxready]) }
+        case "rc":
+            if m.rcready { reply(["ok": true, "rcReady": true]); return }
+            m.rcinit(process: "SpringBoard") { ok in
+                reply(["ok": ok, "step": "rc", "rcReady": m.rcready, "error": m.rcLastError ?? ""])
+            }
+        default:
+            reply(["ok": false, "error": "unknown step"])
+        }
+    }
+
+    private func ctlFetchKC(_ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        guard m.dsready else {
+            reply(["ok": false, "error": "exploit not ready"])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let present = aw_kcache_present()
+            var ok = present
+            if !present {
+                let fetched = fetchkcache()
+                ok = fetched ? dlkcache() : false
+            } else {
+                ok = dlkcache()
+            }
+            let state = aw_kcache_present()
+            DispatchQueue.main.async {
+                m.hasOffsets = ok
+                reply(["ok": ok, "step": present ? "resolve" : "fetch", "kernelcache": state])
+            }
+        }
+    }
+
+    private func ctlXpfDump(_ reply: @escaping ([String: Any]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let rc = aw_xpf_dump_items()
+            DispatchQueue.main.async {
+                reply(["ok": rc == 0, "rc": Int(rc), "kernelcache": aw_kcache_present()])
+            }
+        }
+    }
+
+    private func ctlResolve(_ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        guard let raw = query["name"], !raw.isEmpty else {
+            reply(["ok": false, "error": "missing name"])
+            return
+        }
+        let kept = raw
+        DispatchQueue.global(qos: .userInitiated).async {
+            let v = kept.withCString { aw_xpf_resolve($0) }
+            DispatchQueue.main.async {
+                reply(["ok": v != 0, "name": kept, "value": String(format: "0x%llx", v)])
+            }
+        }
+    }
+
+    private func ctlKread(_ path: String, _ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        guard m.dsready else { reply(["ok": false, "error": "exploit not ready"]); return }
+        guard let addr = Self.parseHex(query["addr"]) else {
+            reply(["ok": false, "error": "bad addr"])
+            return
+        }
+        if path.hasSuffix("64") {
+            let v = m.kread64(address: addr)
+            reply(["ok": true, "width": 64, "addr": String(format: "0x%llx", addr), "value": String(format: "0x%llx", v)])
+        } else {
+            let v = m.kread32(address: addr)
+            reply(["ok": true, "width": 32, "addr": String(format: "0x%llx", addr), "value": String(format: "0x%x", v)])
+        }
+    }
+
+    private func ctlKwrite(_ path: String, _ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        guard m.dsready else { reply(["ok": false, "error": "exploit not ready"]); return }
+        guard let addr = Self.parseHex(query["addr"]), let val = Self.parseHex(query["val"]) else {
+            reply(["ok": false, "error": "bad addr/val"])
+            return
+        }
+        if path.hasSuffix("64") {
+            m.kwrite64(address: addr, value: val)
+            let chk = m.kread64(address: addr)
+            reply(["ok": true, "width": 64, "addr": String(format: "0x%llx", addr),
+                   "value": String(format: "0x%llx", val), "readback": String(format: "0x%llx", chk)])
+        } else {
+            let v32 = UInt32(truncatingIfNeeded: val)
+            m.kwrite32(address: addr, value: v32)
+            let chk = m.kread32(address: addr)
+            reply(["ok": true, "width": 32, "addr": String(format: "0x%llx", addr),
+                   "value": String(format: "0x%x", v32), "readback": String(format: "0x%x", chk)])
         }
     }
 
