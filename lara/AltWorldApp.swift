@@ -2,25 +2,20 @@
 //  AltWorldApp.swift
 //  AltWorld
 //
-//  Minimal SwiftUI shell around the vendored lara-f2 data-only exploit.
+//  lara-f2 data-only exploit toolkit + live log server + original AltWorld shell.
 //
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import Darwin
+
+enum taboptions {
+    case applying, tweaks, files, logs
+}
 
 // Referenced by laramgr's ds log callback.
 var gAutorunMode: Bool = false
-
-func isdebugged() -> Bool {
-    var info = kinfo_proc()
-    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-    var size = MemoryLayout<kinfo_proc>.stride
-    let rc = sysctl(&mib, u_int(mib.count), &info, &size, nil, 0)
-    if rc != 0 { return false }
-    let P_TRACED: Int32 = 0x00000800
-    return (info.kp_proc.p_flag & P_TRACED) != 0
-}
 
 func awSysctlString(_ name: String) -> String {
     var size = 0
@@ -43,36 +38,93 @@ func awSysctlString(_ name: String) -> String {
 @main
 struct AltWorldApp: App {
     @StateObject private var mgr = laramgr.shared
+    @StateObject private var iconthememgr = IconThemeManager.shared
     @StateObject private var server = LiveLogServer()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("selectedMethod") private var selectedMethod: method = .hybrid
+    @AppStorage("keepAlive") private var keepalive: Bool = false
+    @AppStorage("showFMInTabs") private var showfmintabs: Bool = true
+    @AppStorage("logsdisplaymode") private var logsdisplaymode: logsdisplaymode = .toolbar
+    @State private var selectedtab: taboptions = .applying
 
     init() {
+        // fix file picker
+        let fixMethod = class_getInstanceMethod(UIDocumentPickerViewController.self, #selector(UIDocumentPickerViewController.fix_init(forOpeningContentTypes:asCopy:)))!
+        let origMethod = class_getInstanceMethod(UIDocumentPickerViewController.self, #selector(UIDocumentPickerViewController.init(forOpeningContentTypes:asCopy:)))!
+        method_exchangeImplementations(origMethod, fixMethod)
+
+        if keepalive {
+            toggleka()
+        }
         globallogger.capture()
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(mgr)
-                .environmentObject(server)
-                .preferredColorScheme(.dark)
-                .overlay {
-                    if mgr.showrespring {
-                        respringview()
-                            .brightness(-1.0)
-                            .ignoresSafeArea()
+            TabView(selection: $selectedtab) {
+                ContentView()
+                    .tabItem {
+                        Image(systemName: "wrench.and.screwdriver.fill")
                     }
+                    .tag(taboptions.applying)
+
+                TweaksView(mgr: mgr)
+                    .tabItem {
+                        Image(systemName: "ant.fill")
+                    }
+                    .tag(taboptions.tweaks)
+
+                if showfmintabs {
+                    SantanderView(startPath: "/")
+                        .tabItem {
+                            Image(systemName: "folder.fill")
+                        }
+                        .tag(taboptions.files)
                 }
-                .onAppear {
-                    startup()
+
+                if logsdisplaymode == .tabs {
+                    LogsView(logger: globallogger)
+                        .tabItem {
+                            Image(systemName: "terminal")
+                        }
+                        .tag(taboptions.logs)
                 }
-                .onChange(of: scenePhase) { phase in
-                    handleScenePhase(phase)
+            }
+            .environmentObject(mgr)
+            .environmentObject(server)
+            .preferredColorScheme(.dark)
+            .overlay {
+                if mgr.showrespring {
+                    respringview()
+                        .brightness(-1.0)
+                        .ignoresSafeArea()
                 }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
-                    globallogger.log("[lifecycle] willTerminate")
-                    mgr.terminateForLifecycle()
+            }
+            .sheet(isPresented: Binding(
+                get: { logsdisplaymode == .toolbar && mgr.showLogs },
+                set: { mgr.showLogs = $0 }
+            )) {
+                LogsView(logger: globallogger)
+            }
+            .sheet(isPresented: $iconthememgr.showFixupSheet) {
+                IconThemeFixupView()
+            }
+            .onAppear {
+                startup()
+            }
+            .onChange(of: scenePhase) { phase in
+                handleScenePhase(phase)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                print("[lifecycle] willTerminate")
+                fflush(stdout)
+                mgr.terminateForLifecycle()
+            }
+            .onChange(of: mgr.sbxready) { ready in
+                if ready {
+                    iconthememgr.startPendingFixupIfPossible()
                 }
+            }
         }
     }
 
@@ -89,6 +141,7 @@ struct AltWorldApp: App {
         offsets_init()
         init_offsets()
         RemoteProfileUpdater.shared.startAsync()
+        iconthememgr.startPendingFixupIfPossible()
         mgr.hasOffsets = emergencyfixfunctiontobereplacedlateronquestionmark()
 
         let ready = lara_profile_ready()
@@ -99,16 +152,20 @@ struct AltWorldApp: App {
     private func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .inactive:
-            globallogger.log("[lifecycle] scene inactive (state preserved)")
+            print("[lifecycle] scene inactive (state preserved)")
+            fflush(stdout)
 
         case .background:
-            globallogger.log("[lifecycle] scene background")
-            globallogger.stopcapture()
+            print("[lifecycle] scene background")
+            fflush(stdout)
+            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.stopcapture() }
             handlebg("background")
 
         case .active:
-            globallogger.capture()
-            globallogger.log("[lifecycle] scene active")
+            print("[lifecycle] scene active")
+            fflush(stdout)
+            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.capture() }
+            iconthememgr.startPendingFixupIfPossible()
             mgr.handleSceneBecameActive()
 
         @unknown default:
@@ -117,24 +174,31 @@ struct AltWorldApp: App {
     }
 
     private func handlebg(_ reason: String) {
-        globallogger.log("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
+        print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
+        fflush(stdout)
         mgr.sceneIsActive = false
-
-        // Give cleanupQueue time to destroy RemoteCall and restore the socket
-        // carrier before iOS suspends the app.
         var bgTask = UIBackgroundTaskIdentifier.invalid
-        bgTask = UIApplication.shared.beginBackgroundTask(withName: "altworld-lifecycle-teardown") {
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
-            }
-        }
+        bgTask = UIApplication.shared.beginBackgroundTask(
+            withName: "altworld-lifecycle-teardown", expirationHandler: {
+                if bgTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTask)
+                    bgTask = .invalid
+                }
+            })
         mgr.teardownForLifecycle(reason: reason, completion: {
             if bgTask != .invalid {
                 UIApplication.shared.endBackgroundTask(bgTask)
                 bgTask = .invalid
             }
         }, reinitAfter: true, waitSeconds: 8.0)
-        globallogger.log("[lifecycle] handlebg returned")
+        print("[lifecycle] handlebg returned")
+        fflush(stdout)
+    }
+}
+
+// file picker fixes
+extension UIDocumentPickerViewController {
+    @objc func fix_init(forOpeningContentTypes contentTypes: [UTType], asCopy: Bool) -> UIDocumentPickerViewController {
+        return fix_init(forOpeningContentTypes: contentTypes, asCopy: true)
     }
 }

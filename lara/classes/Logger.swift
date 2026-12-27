@@ -106,6 +106,17 @@ final class Logger: ObservableObject {
         appendLines([""])
     }
 
+    func clear() {
+        DispatchQueue.main.async {
+            self.logs.removeAll()
+        }
+        writeQueue.async { [weak self] in
+            guard let self else { return }
+            _ = try? self.logHandle?.truncate(atOffset: 0)
+            _ = try? self.logHandle?.seekToEnd()
+        }
+    }
+
     private func appendLines(_ lines: [String]) {
         let clean = lines.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !clean.isEmpty else { return }
