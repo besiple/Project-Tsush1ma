@@ -3,6 +3,7 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var store = TelemetryService()
+    @StateObject private var terminus = TerminusService()
     @State private var selectedTab = 0
     @State private var dyldFilter = ""
     @State private var customTag = ""
@@ -35,6 +36,10 @@ struct ContentView: View {
             usbConsoleTab
                 .tabItem { Label("USB Log", systemImage: "cable.connector") }
                 .tag(3)
+
+            terminusTab
+                .tabItem { Label("Terminus", systemImage: "bolt.fill") }
+                .tag(4)
         }
         .tint(Color("AccentColor"))
     }
@@ -184,6 +189,68 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("USB Console")
+        }
+    }
+
+    private var terminusTab: some View {
+        NavigationStack {
+            List {
+                Section("Target") {
+                    MetricRow(title: "Machine", value: terminus.machine)
+                    MetricRow(title: "Build", value: terminus.build)
+                    MetricRow(title: "Profile", value: terminus.profileName ?? "unsupported")
+                    MetricRow(title: "Status", value: terminus.statusText)
+                    MetricRow(title: "Last Run", value: terminus.lastRunTime)
+                }
+
+                Section {
+                    if terminus.profileName == nil {
+                        Text("No exact Terminus profile for this machine/build. Initialization fails closed before touching KASLR or ANE.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button {
+                        terminus.runProbe()
+                    } label: {
+                        Label(terminus.isRunning ? "Running Terminus Probe..." : "Initialize KRW & Run Probe",
+                              systemImage: "bolt.fill")
+                    }
+                    .disabled(terminus.isRunning || terminus.profileName == nil)
+
+                    if let summary = terminus.summary {
+                        Text(summary)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+
+                    if let error = terminus.errorText {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Kernel Read/Write")
+                } footer: {
+                    Text("Exact target profiles only. First run downloads the matching kernelcache and resolves KASLR; keep the app open.")
+                }
+
+                Section("Terminus Log") {
+                    if terminus.logText.isEmpty {
+                        Text("No log yet")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ScrollView {
+                            Text(terminus.logText)
+                                .font(.system(.caption2, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxHeight: 360)
+                    }
+                }
+            }
+            .navigationTitle("Terminus")
         }
     }
 }
