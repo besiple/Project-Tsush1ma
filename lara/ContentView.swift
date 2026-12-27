@@ -67,6 +67,7 @@ struct ContentView: View {
     @ObservedObject private var logger = globallogger
 
     @State private var showLogs = false
+    @State private var dlingkcache = false
 
     private var machine: String { awSysctlString("hw.machine") }
     private var build: String { awSysctlString("kern.osversion") }
@@ -104,12 +105,46 @@ struct ContentView: View {
                         }
                     } else {
                         Button {
+                            offsets_init()
                             mgr.run()
                         } label: {
                             Label(mgr.dsattempted && mgr.dsfailed ? "Retry Exploit" : "Run Exploit",
                                   systemImage: "bolt.fill")
                         }
-                        .disabled(mgr.dsready || !mgr.hasOffsets || isdebugged())
+                        .disabled(mgr.dsready || mgr.dsrunning || isdebugged())
+                    }
+
+                    if !mgr.hasOffsets {
+                        Button {
+                            guard !dlingkcache else { return }
+                            dlingkcache = true
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                let fetched = fetchkcache()
+                                if fetched {
+                                    let dlkc = dlkcache()
+                                    DispatchQueue.main.async {
+                                        mgr.hasOffsets = dlkc
+                                        dlingkcache = false
+                                    }
+                                    return
+                                }
+                                DispatchQueue.main.async {
+                                    mgr.hasOffsets = false
+                                    dlingkcache = false
+                                }
+                            }
+                        } label: {
+                            if dlingkcache {
+                                HStack {
+                                    Text("Fetching Kernelcache...")
+                                    Spacer()
+                                    ProgressView()
+                                }
+                            } else {
+                                Label("Fetch Kernelcache", systemImage: "arrow.down.circle")
+                            }
+                        }
+                        .disabled(dlingkcache || !mgr.dsready)
                     }
                 }
 
