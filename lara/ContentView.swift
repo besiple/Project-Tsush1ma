@@ -33,8 +33,8 @@ struct LogsSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(logger.logs.enumerated()), id: \.offset) { idx, line in
-                            Text(line)
+                        ForEach(logger.logs.indices, id: \.self) { idx in
+                            Text(logger.logs[idx])
                                 .font(.system(size: 10, design: .monospaced))
                                 .textSelection(.enabled)
                                 .id(idx)
