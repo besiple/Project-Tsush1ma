@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Darwin
 
 func syskcpath() -> String? {
     guard let hash = getbmhash() else { return nil }
@@ -15,6 +16,145 @@ func syskcpath() -> String? {
 func larakcpath() -> String? {
     guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
     return docs.appendingPathComponent("kernelcache").path
+}
+
+// MARK: - Redirect target ("fake read") selection
+
+// A vnode keeps its UBC page cache. Reusing the same fake path for a second
+// redirected read returns the bytes of the file fetched before. So every fetch
+// needs a fake path (vnode) that was never read during this boot.
+
+private func awBootTime() -> String {
+    var tv = timeval()
+    var size = MemoryLayout<timeval>.size
+    var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
+    if sysctl(&mib, 2, &tv, &size, nil, 0) == 0 {
+        return "\(tv.tv_sec)"
+    }
+    return "0"
+}
+
+private func awUsedFakePaths() -> Set<String> {
+    guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return [] }
+    let url = docs.appendingPathComponent("aw_used_fakes.txt")
+    guard let txt = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+    let lines = txt.split(separator: "\n").map(String.init)
+    guard lines.first == awBootTime() else { return [] }
+    return Set(lines.dropFirst())
+}
+
+private func awMarkFakePathUsed(_ path: String) {
+    guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    var used = awUsedFakePaths()
+    used.insert(path)
+    let body = ([awBootTime()] + used.sorted()).joined(separator: "\n") + "\n"
+    try? body.write(to: docs.appendingPathComponent("aw_used_fakes.txt"), atomically: true, encoding: .utf8)
+}
+
+private let awCryptexCoreServices = "/private/preboot/Cryptexes/OS/System/Library/CoreServices"
+
+private func awPickFakePath() -> String? {
+    let used = awUsedFakePaths()
+    var cands: [String] = [
+        awCryptexCoreServices + "/SystemVersion.plist",
+        awCryptexCoreServices + "/OSInfo.plist",
+        awCryptexCoreServices + "/EffectiveVersion.plist",
+        "/private/preboot/Cryptexes/OS/usr/lib/dyld",
+        "/private/preboot/Cryptexes/OS/System/Library/CoreServices/PlatformSupport.plist",
+        "/private/preboot/Cryptexes/OS/System/Library/CoreServices/FactoryVersion.plist",
+    ]
+    if let names = try? FileManager.default.contentsOfDirectory(atPath: awCryptexCoreServices) {
+        globallogger.log("(fakepath) CoreServices: \(names.joined(separator: ","))")
+        for n in names.sorted() where !n.hasPrefix(".") {
+            let p = awCryptexCoreServices + "/" + n
+            cands.append(p)
+        }
+    } else {
+        globallogger.log("(fakepath) CoreServices listdir failed errno=\(errno)")
+    }
+    // RestoreVersion.plist is used by older builds and is likely already cached.
+    cands.append(awCryptexCoreServices + "/RestoreVersion.plist")
+
+    for c in cands {
+        if used.contains(c) { continue }
+        if access(c, R_OK) == 0 {
+            awMarkFakePathUsed(c)
+            globallogger.log("(fakepath) picked \(c)")
+            return c
+        }
+    }
+    globallogger.log("(fakepath) no usable fake path (errno=\(errno))")
+    return nil
+}
+
+// Read srcpath through a redirect of a fresh fake vnode (path based, proven
+// working). logs errno on failure.
+func readViaRedirect(srcpath: String, outpath: String) -> Bool {
+    guard let fakeread = awPickFakePath() else {
+        globallogger.log("(redirect) no fake path for \(srcpath)")
+        return false
+    }
+    unlink(outpath)
+
+    var ogvn: UInt64 = 0
+    var ogvd: UInt64 = 0
+    let redirect = srcpath.withCString { cPath in
+        vn_fileredirect(fakeread, cPath, &ogvn, &ogvd)
+    }
+    if !redirect {
+        globallogger.log("(redirect) vn_fileredirect failed for \(srcpath) errno=\(errno)")
+        return false
+    }
+
+    let src = open(fakeread, O_RDONLY)
+    if src < 0 {
+        let e = errno
+        vn_fileunredirect(ogvn, ogvd)
+        globallogger.log("(redirect) open fake path failed errno=\(e)")
+        return false
+    }
+    let dst = open(outpath, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+    if dst < 0 {
+        let e = errno
+        close(src)
+        vn_fileunredirect(ogvn, ogvd)
+        globallogger.log("(redirect) open output failed errno=\(e)")
+        return false
+    }
+
+    defer {
+        close(src)
+        close(dst)
+        vn_fileunredirect(ogvn, ogvd)
+    }
+
+    var buffer = [UInt8](repeating: 0, count: 0x4000)
+    let bufferSize = buffer.count
+    var totalBytes = 0
+    while true {
+        let n = buffer.withUnsafeMutableBytes { rawBuffer in
+            read(src, rawBuffer.baseAddress!, bufferSize)
+        }
+        if n < 0 {
+            globallogger.log("(redirect) read failed errno=\(errno)")
+            return false
+        }
+        if n == 0 { break }
+        var written = 0
+        while written < n {
+            let w = buffer.withUnsafeBytes { rawBuffer in
+                write(dst, rawBuffer.baseAddress!.advanced(by: written), n - written)
+            }
+            if w <= 0 {
+                globallogger.log("(redirect) write failed errno=\(errno)")
+                return false
+            }
+            written += w
+        }
+        totalBytes += n
+    }
+    globallogger.log("(redirect) copied \(totalBytes) bytes for \(srcpath)")
+    return totalBytes > 0 && FileManager.default.fileExists(atPath: outpath)
 }
 
 func fetchkcache() -> Bool {
@@ -42,87 +182,7 @@ func fetchkcache() -> Bool {
         return false
     }
 
-    // Use a fresh empty file in Documents as the redirect target vnode.
-    // A reused vnode keeps its old UBC page cache, so a second redirect on the
-    // same path returns the previous file's bytes.
-    guard let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-        return false
-    }
-    let fakeread = docsDir.appendingPathComponent("aw_fake_\(UUID().uuidString).bin").path
-    FileManager.default.createFile(atPath: fakeread, contents: Data())
-    defer { unlink(fakeread) }
-
-    unlink(outpath)
-
-    // Open the temp fd BEFORE the v_data swap; open() after the swap fails.
-    let src = open(fakeread, O_RDONLY)
-    if src < 0 {
-        globallogger.log("(fetchkcache) failed to open temp vnode")
-        return false
-    }
-
-    var ogvn: UInt64 = 0
-    var ogvd: UInt64 = 0
-
-    let redirect = kcpath.withCString { kcCString in
-        vn_fdredirect(src, kcCString, &ogvn, &ogvd)
-    }
-    if !redirect {
-        close(src)
-        globallogger.log("(fetchkcache) failed to redirect vnode")
-        return false
-    }
-
-    let dst = open(outpath, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-    if dst < 0 {
-        close(src)
-        vn_fileunredirect(ogvn, ogvd)
-        return false
-    }
-
-    defer {
-        close(src)
-        close(dst)
-        vn_fileunredirect(ogvn, ogvd)
-    }
-
-    var buffer = [UInt8](repeating: 0, count: 0x4000)
-    let bufferSize = buffer.count
-    var totalBytes = 0
-
-    while true {
-        let n = buffer.withUnsafeMutableBytes { rawBuffer in
-            read(src, rawBuffer.baseAddress!, bufferSize)
-        }
-
-        if n < 0 {
-            globallogger.log("(fetchkcache) failed to read kernelcache")
-            return false
-        }
-
-        if n == 0 {
-            break
-        }
-
-        var written = 0
-        while written < n {
-            let w = buffer.withUnsafeBytes { rawBuffer in
-                write(dst, rawBuffer.baseAddress!.advanced(by: written), n - written)
-            }
-
-            if w <= 0 {
-                globallogger.log("(fetchkcache) failed to write kernelcache")
-                return false
-            }
-
-            written += w
-        }
-
-        totalBytes += n
-    }
-
-    if !FileManager.default.fileExists(atPath: outpath) || totalBytes == 0 {
-        globallogger.log("(fetchkcache) kernelcache output missing")
+    if !readViaRedirect(srcpath: kcpath, outpath: outpath) {
         return false
     }
 
@@ -134,7 +194,7 @@ func fetchkcache() -> Bool {
     let magic = handle.readData(ofLength: 2)
     handle.closeFile()
 
-    globallogger.log("(fetchkcache) copied \(totalBytes) bytes, magic=\(magic.map { String(format: "%02x", $0) }.joined())")
+    globallogger.log("(fetchkcache) magic=\(magic.map { String(format: "%02x", $0) }.joined())")
     guard magic.count == 2, magic[magic.startIndex] == 0x30, magic[magic.index(after: magic.startIndex)] == 0x84 else {
         globallogger.log("(fetchkcache) invalid kernelcache output (keeping file for inspection)")
         return false
@@ -144,8 +204,7 @@ func fetchkcache() -> Bool {
     return true
 }
 
-// Copy one file from /private/preboot/<boot-manifest-hash>/<rel> into Documents/<outName>
-// using the same vnode redirect trick as fetchkcache().
+// Copy one file from /private/preboot/<boot-manifest-hash>/<rel> into Documents/<outName>.
 func copyPrebootFile(rel: String, outName: String) -> Bool {
     guard ds_is_ready(),
           ds_get_our_proc() != 0,
@@ -169,69 +228,11 @@ func copyPrebootFile(rel: String, outName: String) -> Bool {
     }
     let srcpath = "/private/preboot/\(hash)/\(rel)"
     let outpath = docs.appendingPathComponent(outName).path
-    // Fresh vnode per file: a reused fake path would hit its UBC page cache
-    // and return bytes of the file that was fetched before.
-    let fakeread = docs.appendingPathComponent("aw_fake_\(UUID().uuidString).bin").path
-    FileManager.default.createFile(atPath: fakeread, contents: Data())
-    defer { unlink(fakeread) }
-
-    unlink(outpath)
-
-    // Open the temp fd BEFORE the v_data swap; open() after the swap fails.
-    let src = open(fakeread, O_RDONLY)
-    if src < 0 {
-        globallogger.log("(prebootfile) failed to open temp vnode for \(rel)")
+    if !readViaRedirect(srcpath: srcpath, outpath: outpath) {
+        globallogger.log("(prebootfile) failed for \(rel)")
         return false
     }
-
-    var ogvn: UInt64 = 0
-    var ogvd: UInt64 = 0
-    let redirect = srcpath.withCString { cPath in
-        vn_fdredirect(src, cPath, &ogvn, &ogvd)
-    }
-    if !redirect {
-        close(src)
-        globallogger.log("(prebootfile) failed to redirect vnode for \(rel)")
-        return false
-    }
-    let dst = open(outpath, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-    if dst < 0 {
-        close(src)
-        vn_fileunredirect(ogvn, ogvd)
-        globallogger.log("(prebootfile) open output failed for \(outName)")
-        return false
-    }
-
-    defer {
-        close(src)
-        close(dst)
-        vn_fileunredirect(ogvn, ogvd)
-    }
-
-    var buffer = [UInt8](repeating: 0, count: 0x4000)
-    let bufferSize = buffer.count
-    var totalBytes = 0
-    while true {
-        let n = buffer.withUnsafeMutableBytes { rawBuffer in
-            read(src, rawBuffer.baseAddress!, bufferSize)
-        }
-        if n < 0 { return false }
-        if n == 0 { break }
-        var written = 0
-        while written < n {
-            let w = buffer.withUnsafeBytes { rawBuffer in
-                write(dst, rawBuffer.baseAddress!.advanced(by: written), n - written)
-            }
-            if w <= 0 { return false }
-            written += w
-        }
-        totalBytes += n
-    }
-    if totalBytes == 0 || !FileManager.default.fileExists(atPath: outpath) {
-        globallogger.log("(prebootfile) \(outName) empty or missing")
-        return false
-    }
-    globallogger.log("(prebootfile) \(outName) fetched: \(totalBytes) bytes")
+    globallogger.log("(prebootfile) \(outName) fetched")
     return true
 }
 
