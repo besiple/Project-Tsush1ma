@@ -26,8 +26,9 @@ jobs:
 
       - name: Install tools
         run: |
-          brew install xcodegen ldid
-          xcodebuild -version
+          set -o pipefail
+          brew install xcodegen ldid 2>&1 | tee -a /tmp/ci-build.log
+          xcodebuild -version 2>&1 | tee -a /tmp/ci-build.log
 
       - name: Generate Xcode project
         run: |
@@ -74,14 +75,22 @@ jobs:
       - name: Publish CI log branch on failure
         if: failure()
         run: |
-          set -euo pipefail
-          cp /tmp/ci-build.log build/ci-build.log 2>/dev/null || echo "no xcodebuild log captured" > build/ci-build.log
+          set -uo pipefail
+          mkdir -p build
+          if [ -f /tmp/ci-build.log ]; then cp /tmp/ci-build.log build/ci-build.log; else echo "no build log captured" > build/ci-build.log; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-log
           git add -f build/ci-build.log
           git commit -m "CI failure log ${GITHUB_SHA} run ${GITHUB_RUN_ID}" || true
-          git push -f origin ci-log
+          git push -f origin "HEAD:refs/heads/ci-log"
+
+      - name: Upload CI build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-build-log
+          path: /tmp/ci-build.log
+          if-no-files-found: warn
 
       - name: Upload AltWorld IPA artifact
         uses: actions/upload-artifact@v4
