@@ -137,6 +137,33 @@ final class LiveLogServer: ObservableObject {
                     self.sendJSON(connection, ["ok": rc == 0, "rc": Int(rc)])
                 }
             }
+        case "/ctl/kernelcache/meta":
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("kernelcache")
+            var obj: [String: Any] = ["ok": false]
+            if let url, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) {
+                obj = ["ok": true, "size": (attrs[.size] as? NSNumber)?.int64Value ?? 0]
+            }
+            sendJSON(connection, obj)
+        case "/ctl/kernelcache/download", "/kernelcache":
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("kernelcache")
+            guard let url, let handle = try? FileHandle(forReadingFrom: url) else {
+                sendJSON(connection, ["ok": false, "error": "no kernelcache"])
+                return
+            }
+            defer { try? handle.close() }
+            let off = Self.parseHex(query["off"]) ?? 0
+            let len = max(1, Int(Self.parseHex(query["len"]) ?? 0x100000))
+            let total = (try? handle.seekToEnd()) ?? 0
+            guard off < total else {
+                send(connection, status: "416 Range Not Satisfiable", type: "text/plain; charset=utf-8", body: Data())
+                return
+            }
+            let toRead = min(len, Int(total - off))
+            try? handle.seek(toOffset: off)
+            let data = (try? handle.read(upToCount: toRead)) ?? Data()
+            send(connection, status: "200 OK", type: "application/octet-stream", body: data)
         case "/research/log", "/ctl/research/log":
             let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("research.log")
