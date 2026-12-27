@@ -14,6 +14,8 @@ enum taboptions {
     case applying, tweaks, files, logs
 }
 
+var weonadebugbuild_pjbweouttahereexclamationmark: Bool = false
+
 // Referenced by laramgr's ds log callback.
 var gAutorunMode: Bool = false
 
@@ -202,3 +204,6 @@ extension UIDocumentPickerViewController {
         return fix_init(forOpeningContentTypes: contentTypes, asCopy: true)
     }
 }
+
+// make strings compatible with errors
+extension String: @retroactive Error {}
