@@ -42,7 +42,15 @@ func fetchkcache() -> Bool {
         return false
     }
 
-    let fakeread = "/private/preboot/Cryptexes/OS/System/Library/CoreServices/RestoreVersion.plist"
+    // Use a fresh empty file in Documents as the redirect target vnode.
+    // A reused vnode keeps its old UBC page cache, so a second redirect on the
+    // same path returns the previous file's bytes.
+    guard let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+        return false
+    }
+    let fakeread = docsDir.appendingPathComponent("aw_fake_\(UUID().uuidString).bin").path
+    FileManager.default.createFile(atPath: fakeread, contents: Data())
+    defer { unlink(fakeread) }
 
     unlink(outpath)
 
@@ -159,7 +167,11 @@ func copyPrebootFile(rel: String, outName: String) -> Bool {
     }
     let srcpath = "/private/preboot/\(hash)/\(rel)"
     let outpath = docs.appendingPathComponent(outName).path
-    let fakeread = "/private/preboot/Cryptexes/OS/System/Library/CoreServices/RestoreVersion.plist"
+    // Fresh vnode per file: a reused fake path would hit its UBC page cache
+    // and return bytes of the file that was fetched before.
+    let fakeread = docs.appendingPathComponent("aw_fake_\(UUID().uuidString).bin").path
+    FileManager.default.createFile(atPath: fakeread, contents: Data())
+    defer { unlink(fakeread) }
 
     unlink(outpath)
 
