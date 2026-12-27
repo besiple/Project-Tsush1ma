@@ -14,18 +14,25 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install tools
+        run: |
+          brew install xcodegen ldid
+          xcodebuild -version
 
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned iOS app
+      - name: Build archive
         run: |
           xcodebuild \
             -project AltWorld.xcodeproj \
@@ -33,48 +40,59 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
+            -archivePath "$PWD/build/AltWorld.xcarchive" \
             ARCHS=arm64e \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            MARKETING_VERSION="0.1.${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY="" \
+            CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            CODE_SIGN_ENTITLEMENTS="$PWD/Config/lara.entitlements" \
+            archive
 
-      - name: Package IPA
+      - name: Sign with ldid entitlements and package IPA
         run: |
-          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/AltWorld.app"
+          set -euo pipefail
+          APP_PATH="$PWD/build/AltWorld.xcarchive/Products/Applications/AltWorld.app"
           test -d "$APP_PATH"
-          mkdir -p build/ipa/Payload
+          test -f "$APP_PATH/Frameworks/libxpf.dylib"
+          test -f "$APP_PATH/Frameworks/libgrabkernel2.dylib"
+          ls "$APP_PATH"/*.hwx
+          ldid -SConfig/lara.entitlements "$APP_PATH/AltWorld"
+          echo "--- entitlements ---"
+          ldid -e "$APP_PATH/AltWorld" | head -60
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -r -q ../../AltWorld-unsigned.ipa Payload)
+          (cd build/ipa && zip -qry "$PWD/build/AltWorld.ipa" Payload)
 
       - name: Upload AltWorld IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AltWorld-unsigned-ipa
-          path: AltWorld-unsigned.ipa
+          name: AltWorld-ipa
+          path: build/AltWorld.ipa
           if-no-files-found: error
 
       - name: Publish rolling Alpha release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           SHORT_SHA="${GITHUB_SHA::7}"
           {
             printf "Автоматическая alpha-сборка из \`%s\` (\`%s\`, build #%s).\n\n" \
               "${GITHUB_REF_NAME}" "${SHORT_SHA}" "${{ github.run_number }}"
             printf "**Последний коммит:** "
             git log -1 --pretty=%s
-            printf "\n\nФайл для установки: \`AltWorld-unsigned.ipa\`\n"
+            printf "\n\nВнутри: lara-f2 data-only exploit + live log HTTP 8899 (\`/log\` \`/status\`).\n"
+            printf "\nФайл для установки: \`AltWorld.ipa\`\n"
           } > release-notes.md
 
           gh release delete alpha --cleanup-tag -y 2>/dev/null || true
           git push origin :refs/tags/alpha 2>/dev/null || true
 
           gh release create alpha \
-            AltWorld-unsigned.ipa \
+            build/AltWorld.ipa \
             --target "${{ github.sha }}" \
             --prerelease \
             --latest=false \
