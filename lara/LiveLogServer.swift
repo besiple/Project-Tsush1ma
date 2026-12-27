@@ -129,6 +129,14 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/research/xpf", "/ctl/xpf":
             globallogger.log("[ctl] research xpf dump")
             ctlXpfDump { obj in self.sendJSON(connection, obj) }
+        case "/ctl/research/xpf/all", "/ctl/xpf/all":
+            globallogger.log("[ctl] research xpf print all")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let rc = aw_xpf_print_all_items()
+                DispatchQueue.main.async {
+                    self.sendJSON(connection, ["ok": rc == 0, "rc": Int(rc)])
+                }
+            }
         case "/ctl/research/resolve", "/ctl/resolve":
             ctlResolve(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/kread64", "/ctl/kread32":
