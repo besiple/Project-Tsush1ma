@@ -145,6 +145,28 @@ final class LiveLogServer: ObservableObject {
                 obj = ["ok": true, "size": (attrs[.size] as? NSNumber)?.int64Value ?? 0]
             }
             sendJSON(connection, obj)
+        case "/ctl/file/download":
+            let name = query["name"] ?? ""
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            var obj: [String: Any] = ["ok": false, "error": "bad name"]
+            if !name.isEmpty, !name.contains("/"), !name.contains(".."), let docs {
+                let url = docs.appendingPathComponent(name)
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path), let size = (attrs[.size] as? NSNumber)?.int64Value {
+                    obj = ["ok": true, "name": name, "size": size]
+                }
+            }
+            if query["meta"] != nil || !(obj["ok"] as? Bool ?? false) {
+                sendJSON(connection, obj)
+                return
+            }
+            let url = docs!.appendingPathComponent(name)
+            guard let handle = try? FileHandle(forReadingFrom: url) else {
+                sendJSON(connection, ["ok": false, "error": "open failed"])
+                return
+            }
+            defer { try? handle.close() }
+            let data = handle.readDataToEndOfFile()
+            send(connection, status: "200 OK", type: "application/octet-stream", body: data)
         case "/ctl/kernelcache/download", "/kernelcache":
             let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("kernelcache")
