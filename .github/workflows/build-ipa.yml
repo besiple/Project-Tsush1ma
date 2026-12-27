@@ -30,10 +30,13 @@ jobs:
           xcodebuild -version
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          set -o pipefail
+          xcodegen generate 2>&1 | tee /tmp/ci-build.log
 
       - name: Build archive
         run: |
+          set -o pipefail
           xcodebuild \
             -project AltWorld.xcodeproj \
             -scheme AltWorld \
@@ -49,22 +52,36 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             CODE_SIGN_ENTITLEMENTS="$PWD/Config/lara.entitlements" \
-            archive
+            archive 2>&1 | tee -a /tmp/ci-build.log
 
       - name: Sign with ldid entitlements and package IPA
         run: |
           set -euo pipefail
-          APP_PATH="$PWD/build/AltWorld.xcarchive/Products/Applications/AltWorld.app"
-          test -d "$APP_PATH"
-          test -f "$APP_PATH/Frameworks/libxpf.dylib"
-          test -f "$APP_PATH/Frameworks/libgrabkernel2.dylib"
-          ls "$APP_PATH"/*.hwx
-          ldid -SConfig/lara.entitlements "$APP_PATH/AltWorld"
-          echo "--- entitlements ---"
-          ldid -e "$APP_PATH/AltWorld" | head -60
-          rm -rf build/ipa && mkdir -p build/ipa/Payload
-          cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -qry "$PWD/build/AltWorld.ipa" Payload)
+          {
+            APP_PATH="$PWD/build/AltWorld.xcarchive/Products/Applications/AltWorld.app"
+            test -d "$APP_PATH"
+            test -f "$APP_PATH/Frameworks/libxpf.dylib"
+            test -f "$APP_PATH/Frameworks/libgrabkernel2.dylib"
+            ls "$APP_PATH"/*.hwx
+            ldid -SConfig/lara.entitlements "$APP_PATH/AltWorld"
+            echo "--- entitlements ---"
+            ldid -e "$APP_PATH/AltWorld" | head -60
+            rm -rf build/ipa && mkdir -p build/ipa/Payload
+            cp -R "$APP_PATH" build/ipa/Payload/
+            (cd build/ipa && zip -qry "$PWD/build/AltWorld.ipa" Payload)
+          } 2>&1 | tee -a /tmp/ci-build.log
+
+      - name: Publish CI log branch on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          cp /tmp/ci-build.log build/ci-build.log 2>/dev/null || echo "no xcodebuild log captured" > build/ci-build.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f build/ci-build.log
+          git commit -m "CI failure log ${GITHUB_SHA} run ${GITHUB_RUN_ID}" || true
+          git push -f origin ci-log
 
       - name: Upload AltWorld IPA artifact
         uses: actions/upload-artifact@v4
