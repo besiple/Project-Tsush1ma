@@ -562,8 +562,8 @@ struct SettingsView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = aw_kcache_present()
             if !ok {
-                _ = fetchsptmtxm()
                 let fetched = fetchkcache()
+                _ = fetchsptmtxm()
                 if fetched {
                     ok = dlkcache()
                 }
@@ -712,8 +712,8 @@ struct ResearchView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = aw_kcache_present()
             if !ok {
-                _ = fetchsptmtxm()
                 let fetched = fetchkcache()
+                _ = fetchsptmtxm()
                 if fetched {
                     ok = dlkcache()
                 }

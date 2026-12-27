@@ -124,9 +124,9 @@ func fetchkcache() -> Bool {
     let magic = handle.readData(ofLength: 2)
     handle.closeFile()
 
+    globallogger.log("(fetchkcache) copied \(totalBytes) bytes, magic=\(magic.map { String(format: "%02x", $0) }.joined())")
     guard magic.count == 2, magic[magic.startIndex] == 0x30, magic[magic.index(after: magic.startIndex)] == 0x84 else {
-        unlink(outpath)
-        globallogger.log("(fetchkcache) invalid kernelcache output")
+        globallogger.log("(fetchkcache) invalid kernelcache output (keeping file for inspection)")
         return false
     }
 

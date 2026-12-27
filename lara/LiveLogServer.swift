@@ -304,13 +304,15 @@ final class LiveLogServer: ObservableObject {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let fwOK = fetchsptmtxm()
             let present = aw_kcache_present()
             var ok = present
+            var fwOK = false
             if !present {
                 let fetched = fetchkcache()
+                fwOK = fetchsptmtxm()
                 ok = fetched ? dlkcache() : false
             } else {
+                fwOK = fetchsptmtxm()
                 ok = dlkcache()
             }
             let state = aw_kcache_present()
