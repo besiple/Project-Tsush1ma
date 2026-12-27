@@ -202,6 +202,12 @@ final class LiveLogServer: ObservableObject {
             globallogger.log("[ctl] respring")
             laramgr.shared.respring()
             sendJSON(connection, ["ok": true, "result": "respring requested"])
+        case "/ctl/unload":
+            globallogger.log("[ctl] unload")
+            DispatchQueue.main.async {
+                laramgr.shared.safeUnload()
+            }
+            sendJSON(connection, ["ok": true, "result": "safe unload requested"])
         default:
             send(connection, status: "404 Not Found", type: "text/plain; charset=utf-8",
                  body: Data("not found\n".utf8))

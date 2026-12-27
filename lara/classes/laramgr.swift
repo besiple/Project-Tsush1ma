@@ -399,6 +399,33 @@ final class laramgr: ObservableObject {
         }
     }
 
+    // Safe unload: drop RemoteCall/VFS/SBX/kernel R/W state so the app can be
+    // deleted or updated without a reboot.
+    func safeUnload(completion: (() -> Void)? = nil) {
+        guard !lifecycleTeardownInFlight else {
+            logmsg("(unload) teardown already in progress")
+            completion?()
+            return
+        }
+        logmsg("(unload) safe unload requested: dropping RemoteCall, VFS, SBX and kernel R/W state")
+        teardownForLifecycle(reason: "unload", completion: { [weak self] in
+            guard let self else { return }
+            self.dsattempted = false
+            self.dsfailed = false
+            self.vfsattempted = false
+            self.vfsfailed = false
+            self.sbxattempted = false
+            self.sbxfailed = false
+            self.kernbase = 0
+            self.kernslide = 0
+            self.kaccessready = false
+            self.dsprogress = 0
+            self.dsstatus = ""
+            self.logmsg("(unload) safe unload complete: kernel state dropped, respring not needed")
+            completion?()
+        }, reinitAfter: false, waitSeconds: 10.0)
+    }
+
     func terminateForLifecycle() {
         lifecycleGeneration &+= 1
         ds_request_cancel()

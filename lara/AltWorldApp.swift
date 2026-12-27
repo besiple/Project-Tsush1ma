@@ -267,6 +267,11 @@ struct MainView: View {
             }
             .disabled(!mgr.dsready && !mgr.vfsready)
             .opacity((mgr.dsready || mgr.vfsready) ? 1 : 0.5)
+            menuButton("Safe Unload", icon: "power") {
+                mgr.safeUnload()
+            }
+            .disabled(!mgr.dsready && !mgr.vfsready && !mgr.sbxready && !mgr.rcready)
+            .opacity((mgr.dsready || mgr.vfsready || mgr.sbxready || mgr.rcready) ? 1 : 0.5)
         }
     }
 
