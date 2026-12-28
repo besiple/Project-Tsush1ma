@@ -86,6 +86,7 @@ final class laramgr: ObservableObject {
     @Published var sbxattempted: Bool = false
     @Published var sbxfailed: Bool = false
     @Published var sbxrunning: Bool = false
+    @Published var elevated: Bool = false
     @Published var rcready: Bool = false
     @Published var rcfailed: Bool = false
     @Published var showrespring: Bool = false
@@ -785,9 +786,20 @@ final class laramgr: ObservableObject {
         return String(cString: cstr)
     }
     
-    func sbxelevate() {
-        DispatchQueue.main.async {
-            sbx_elevate();
+    func sbxelevate(completion: ((Bool) -> Void)? = nil) {
+        guard dsready else {
+            completion?(false)
+            return
+        }
+        sbx_setlogcallback(laramgr.sbxlogcallback)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let r = sbx_elevate()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.elevated = (r == 0)
+                self.logmsg(self.elevated ? "\nelevate ready! uid=\(getuid())\n" : "\nelevate failed.\n")
+                completion?(self.elevated)
+            }
         }
     }
     

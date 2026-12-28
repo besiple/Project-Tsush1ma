@@ -123,6 +123,9 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/rc":
             globallogger.log("[ctl] rc")
             ctlStep("rc") { obj in self.sendJSON(connection, obj) }
+        case "/ctl/elevate":
+            globallogger.log("[ctl] elevate")
+            ctlStep("elevate") { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/fetchkc", "/ctl/fetchkc":
             globallogger.log("[ctl] research fetchkc")
             ctlFetchKC { obj in self.sendJSON(connection, obj) }
@@ -319,6 +322,10 @@ final class LiveLogServer: ObservableObject {
             if m.rcready { reply(["ok": true, "rcReady": true]); return }
             m.rcinit(process: "SpringBoard") { ok in
                 reply(["ok": ok, "step": "rc", "rcReady": m.rcready, "error": m.rcLastError ?? ""])
+            }
+        case "elevate":
+            m.sbxelevate { ok in
+                reply(["ok": ok, "step": "elevate", "elevated": m.elevated, "uid": getuid()])
             }
         default:
             reply(["ok": false, "error": "unknown step"])
