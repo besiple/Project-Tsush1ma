@@ -87,6 +87,7 @@ final class laramgr: ObservableObject {
     @Published var sbxfailed: Bool = false
     @Published var sbxrunning: Bool = false
     @Published var elevated: Bool = false
+    @Published var amfibypassed: Bool = false
     @Published var rcready: Bool = false
     @Published var rcfailed: Bool = false
     @Published var showrespring: Bool = false
@@ -799,6 +800,23 @@ final class laramgr: ObservableObject {
                 self.elevated = (r == 0)
                 self.logmsg(self.elevated ? "\nelevate ready! uid=\(getuid())\n" : "\nelevate failed.\n")
                 completion?(self.elevated)
+            }
+        }
+    }
+
+    func sbxamfi(completion: ((Bool) -> Void)? = nil) {
+        guard dsready else {
+            completion?(false)
+            return
+        }
+        sbx_setlogcallback(laramgr.sbxlogcallback)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let r = sbx_amfi_bypass()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.amfibypassed = (r == 0)
+                self.logmsg(self.amfibypassed ? "\namfi bypass ready!\n" : "\namfi bypass failed.\n")
+                completion?(self.amfibypassed)
             }
         }
     }

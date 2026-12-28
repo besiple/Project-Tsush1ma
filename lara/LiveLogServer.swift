@@ -126,6 +126,9 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/elevate":
             globallogger.log("[ctl] elevate")
             ctlStep("elevate") { obj in self.sendJSON(connection, obj) }
+        case "/ctl/amfi":
+            globallogger.log("[ctl] amfi")
+            ctlStep("amfi") { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/fetchkc", "/ctl/fetchkc":
             globallogger.log("[ctl] research fetchkc")
             ctlFetchKC { obj in self.sendJSON(connection, obj) }
@@ -326,6 +329,10 @@ final class LiveLogServer: ObservableObject {
         case "elevate":
             m.sbxelevate { ok in
                 reply(["ok": ok, "step": "elevate", "elevated": m.elevated, "uid": getuid()])
+            }
+        case "amfi":
+            m.sbxamfi { ok in
+                reply(["ok": ok, "step": "amfi", "amfiBypassed": m.amfibypassed])
             }
         default:
             reply(["ok": false, "error": "unknown step"])
