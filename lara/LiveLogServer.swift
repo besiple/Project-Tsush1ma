@@ -3,6 +3,30 @@ import Combine
 import Network
 import Darwin
 
+private func laraDirectWrite(_ path: String, _ data: Data) -> (Bool, String) {
+    let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+    if fd < 0 {
+        let e = errno
+        return (false, "open errno=\(e) \(String(cString: strerror(e)))")
+    }
+    defer { close(fd) }
+    var total = 0
+    let ok = data.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) -> Bool in
+        guard let base = ptr.baseAddress else { return ptr.count == 0 }
+        while total < ptr.count {
+            let n = write(fd, base.advanced(by: total), ptr.count - total)
+            if n <= 0 { return false }
+            total += n
+        }
+        return true
+    }
+    if !ok {
+        let e = errno
+        return (false, "write errno=\(e) \(String(cString: strerror(e)))")
+    }
+    return (true, "ok (\(total) bytes)")
+}
+
 @MainActor
 final class LiveLogServer: ObservableObject {
     @Published private(set) var statusText = "not started"
@@ -132,6 +156,12 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/research/fetchkc", "/ctl/fetchkc":
             globallogger.log("[ctl] research fetchkc")
             ctlFetchKC { obj in self.sendJSON(connection, obj) }
+        case "/ctl/probe":
+            globallogger.log("[ctl] probe")
+            ctlProbe { obj in self.sendJSON(connection, obj) }
+        case "/ctl/exec":
+            globallogger.log("[ctl] exec")
+            ctlExec(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/xpf", "/ctl/xpf":
             globallogger.log("[ctl] research xpf dump")
             ctlXpfDump { obj in self.sendJSON(connection, obj) }
@@ -385,6 +415,104 @@ final class LiveLogServer: ObservableObject {
             DispatchQueue.main.async {
                 reply(["ok": v != 0, "name": kept, "value": String(format: "0x%llx", v)])
             }
+        }
+    }
+
+    private func ctlProbe(_ reply: @escaping ([String: Any]) -> Void) {
+        let m = laramgr.shared
+        let sbxReady = m.sbxready
+        let vfsReady = m.vfsready
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            var res: [String: Any] = [
+                "uid": getuid(),
+                "euid": geteuid(),
+                "sbxReady": sbxReady,
+                "vfsReady": vfsReady,
+            ]
+            res["jbExistsBefore"] = fm.fileExists(atPath: "/var/jb")
+            let mk = mkdir("/var/jb", 0o755)
+            let mkErr = errno
+            res["mkdirRc"] = Int(mk)
+            res["mkdirErrno"] = Int(mkErr)
+            res["mkdirErrText"] = String(cString: strerror(mkErr))
+            res["jbExistsAfter"] = fm.fileExists(atPath: "/var/jb")
+            let mobile = laraDirectWrite("/var/mobile/lara_probe.txt", Data("lara probe\n".utf8))
+            res["mobileWriteOk"] = mobile.0
+            res["mobileWriteMsg"] = mobile.1
+            let varRoot = laraDirectWrite("/var/lara_probe.txt", Data("lara probe\n".utf8))
+            res["varWriteOk"] = varRoot.0
+            res["varWriteMsg"] = varRoot.1
+            let jb = laraDirectWrite("/var/jb/lara_probe.txt", Data("lara probe\n".utf8))
+            res["jbWriteOk"] = jb.0
+            res["jbWriteMsg"] = jb.1
+            if jb.0, let back = fm.contents(atPath: "/var/jb/lara_probe.txt") {
+                res["jbReadBack"] = String(decoding: back, as: UTF8.self)
+            }
+            if let statInfo = try? fm.attributesOfItem(atPath: "/var/jb"),
+               let t = statInfo[.type] as? FileAttributeType {
+                res["jbType"] = t.rawValue
+            }
+            DispatchQueue.main.async { reply(res) }
+        }
+    }
+
+    private func ctlExec(_ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        let requested = query["src"] ?? ""
+        let arg = query["arg"] ?? "/"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            var res: [String: Any] = ["arg": arg]
+            var src = requested
+            if src.isEmpty {
+                let candidates = ["/bin/ls", "/usr/bin/ls", "/usr/bin/true", "/bin/df"]
+                for c in candidates {
+                    if fm.fileExists(atPath: c) && fm.isReadableFile(atPath: c) {
+                        src = c
+                        break
+                    }
+                }
+            }
+            res["src"] = src
+            guard !src.isEmpty, let data = fm.contents(atPath: src), !data.isEmpty else {
+                res["error"] = "cannot read source binary"
+                DispatchQueue.main.async { reply(res) }
+                return
+            }
+            res["srcSize"] = data.count
+
+            var signedOut = [CChar](repeating: 0, count: 2048)
+            let signedSt = src.withCString { p in
+                arg.withCString { a in
+                    sbx_spawn_capture(p, a, &signedOut, signedOut.count)
+                }
+            }
+            res["signedStatus"] = Int(signedSt)
+            res["signedOut"] = String(cString: signedOut)
+
+            var patched = data
+            let last = patched.index(before: patched.endIndex)
+            patched[last] = patched[last] ^ UInt8(0xFF)
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first!
+            let outURL = docs.appendingPathComponent("unsigned_test")
+            do {
+                try patched.write(to: outURL)
+            } catch {
+                res["error"] = "write copy failed: \(error.localizedDescription)"
+                DispatchQueue.main.async { reply(res) }
+                return
+            }
+            chmod(outURL.path, 0o755)
+            res["unsignedPath"] = outURL.path
+            var unsignedOut = [CChar](repeating: 0, count: 2048)
+            let unsignedSt = outURL.path.withCString { p in
+                arg.withCString { a in
+                    sbx_spawn_capture(p, a, &unsignedOut, unsignedOut.count)
+                }
+            }
+            res["unsignedStatus"] = Int(unsignedSt)
+            res["unsignedOut"] = String(cString: unsignedOut)
+            DispatchQueue.main.async { reply(res) }
         }
     }
 
