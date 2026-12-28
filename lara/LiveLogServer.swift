@@ -162,6 +162,9 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/exec":
             globallogger.log("[ctl] exec")
             ctlExec(query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/execdiag":
+            globallogger.log("[ctl] execdiag")
+            ctlExecDiag(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/xpf", "/ctl/xpf":
             globallogger.log("[ctl] research xpf dump")
             ctlXpfDump { obj in self.sendJSON(connection, obj) }
@@ -512,6 +515,52 @@ final class LiveLogServer: ObservableObject {
             }
             res["unsignedStatus"] = Int(unsignedSt)
             res["unsignedOut"] = String(cString: unsignedOut)
+            DispatchQueue.main.async { reply(res) }
+        }
+    }
+
+    private func ctlExecDiag(_ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        let requested = query["src"] ?? ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            var res: [String: Any] = [:]
+            var src = requested
+            if src.isEmpty {
+                let candidates = ["/bin/ls", "/usr/bin/ls", "/usr/bin/true", "/bin/df"]
+                for c in candidates {
+                    if fm.fileExists(atPath: c) && fm.isReadableFile(atPath: c) {
+                        src = c
+                        break
+                    }
+                }
+            }
+            res["src"] = src
+            guard !src.isEmpty, let data = fm.contents(atPath: src), !data.isEmpty else {
+                res["error"] = "cannot read source binary"
+                DispatchQueue.main.async { reply(res) }
+                return
+            }
+            var patched = data
+            let last = patched.index(before: patched.endIndex)
+            patched[last] = patched[last] ^ UInt8(0xFF)
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first!
+            let outURL = docs.appendingPathComponent("unsigned_test")
+            do {
+                try patched.write(to: outURL)
+            } catch {
+                res["error"] = "write copy failed: \(error.localizedDescription)"
+                DispatchQueue.main.async { reply(res) }
+                return
+            }
+            chmod(outURL.path, 0o755)
+            res["unsignedPath"] = outURL.path
+            var diag = [CChar](repeating: 0, count: 16384)
+            _ = src.withCString { sp in
+                outURL.path.withCString { up in
+                    sbx_exec_diag(sp, up, &diag, diag.count)
+                }
+            }
+            res["diag"] = String(cString: diag)
             DispatchQueue.main.async { reply(res) }
         }
     }
