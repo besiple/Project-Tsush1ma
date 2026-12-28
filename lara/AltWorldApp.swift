@@ -578,7 +578,7 @@ struct SettingsView: View {
             }
             DispatchQueue.main.async {
                 kcState = aw_kcache_present()
-                mgr.hasOffsets = ok
+                if ok { mgr.hasOffsets = true }
                 kcMessage = ok ? "offsets resolved" : "failed, see log"
                 fetchingKC = false
             }
@@ -728,7 +728,7 @@ struct ResearchView: View {
             }
             DispatchQueue.main.async {
                 kcState = aw_kcache_present()
-                mgr.hasOffsets = ok
+                if ok { mgr.hasOffsets = true }
                 working = false
             }
         }

@@ -359,7 +359,7 @@ final class LiveLogServer: ObservableObject {
             }
             let state = aw_kcache_present()
             DispatchQueue.main.async {
-                m.hasOffsets = ok
+                if ok { m.hasOffsets = true }
                 reply(["ok": ok, "step": present ? "resolve" : "fetch", "kernelcache": state, "sptmTxm": fwOK])
             }
         }
