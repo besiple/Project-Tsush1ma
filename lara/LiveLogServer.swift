@@ -237,8 +237,6 @@ final class LiveLogServer: ObservableObject {
             ctlKread(path, query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/kwrite64", "/ctl/kwrite32":
             ctlKwrite(path, query) { obj in self.sendJSON(connection, obj) }
-        case "/ctl/anewrite":
-            ctlAneWrite(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/respring":
             globallogger.log("[ctl] respring")
             laramgr.shared.respring()
@@ -601,23 +599,6 @@ final class LiveLogServer: ObservableObject {
             let chk = m.kread32(address: addr)
             reply(["ok": true, "width": 32, "addr": String(format: "0x%llx", addr),
                    "value": String(format: "0x%x", v32), "readback": String(format: "0x%x", chk)])
-        }
-    }
-
-    private func ctlAneWrite(_ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
-        let m = laramgr.shared
-        guard m.dsready else { reply(["ok": false, "error": "exploit not ready"]); return }
-        guard let addr = Self.parseHex(query["addr"]), let val = Self.parseHex(query["val"]) else {
-            reply(["ok": false, "error": "bad addr/val"])
-            return
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let rc = Int32(ds_ane_write64(addr, val))
-            let chk = ds_kread64(addr)
-            DispatchQueue.main.async {
-                reply(["ok": rc == 0, "rc": Int(rc), "addr": String(format: "0x%llx", addr),
-                       "value": String(format: "0x%llx", val), "readback": String(format: "0x%llx", chk)])
-            }
         }
     }
 
