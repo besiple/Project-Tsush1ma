@@ -2,7 +2,8 @@
 //  Tsush1maApp.swift
 //  Tsush1ma
 //
-//  Dopamine-style shell (red theme) around the lara-f2 data-only exploit toolkit.
+//  Exact Dopamine 3.0.13-style SwiftUI shell (Blood Sky default) around
+//  the Tsush1ma data-only exploit toolkit.
 //
 
 import SwiftUI
@@ -42,61 +43,11 @@ func awParseHex(_ text: String) -> UInt64? {
     return UInt64(s, radix: 16)
 }
 
-// MARK: - Red theme (Dopamine "Blood Sky" style)
-
-enum RedTheme {
-    /// Translucent dark red used for cards and the main button.
-    static let menuFill = Color(red: 0.34, green: 0.03, blue: 0.03).opacity(0.58)
-    static let separator = Color.white.opacity(0.18)
-    static let text = Color.white
-    static let textDim = Color.white.opacity(0.6)
-    static let accent = Color(red: 0.96, green: 0.26, blue: 0.20)
-    static let ready = Color(red: 0.45, green: 0.88, blue: 0.55)
-}
-
-struct AppBackground: View {
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.black
-                Image("Background")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                Color(red: 0.05, green: 0.01, blue: 0.01).opacity(0.28)
-                LinearGradient(
-                    colors: [.clear, Color.black.opacity(0.55)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-            }
-        }
-        .ignoresSafeArea()
-    }
-}
-
-struct MenuCard: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(RedTheme.menuFill)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-extension View {
-    func menuCard() -> some View {
-        modifier(MenuCard())
-    }
-}
-
 @main
 struct Tsush1maApp: App {
     @StateObject private var mgr = laramgr.shared
     @StateObject private var server = LiveLogServer()
+    @StateObject private var themeStore = DOThemeStore.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var booted = false
 
@@ -109,9 +60,10 @@ struct Tsush1maApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MainView()
+            DOMainView()
                 .environmentObject(mgr)
                 .environmentObject(server)
+                .environmentObject(themeStore)
                 .preferredColorScheme(.dark)
                 .overlay {
                     if mgr.showrespring {
@@ -203,11 +155,26 @@ struct Tsush1maApp: App {
     }
 }
 
-// MARK: - Main view (Dopamine layout, red theme)
+// MARK: - Lyrics Log Model (matches DOLyricsLogView / DOLyricsLogItemView)
 
-struct MainView: View {
+enum DOLyricsItemState: Equatable {
+    case active
+    case completed
+    case failed
+}
+
+struct DOLyricsItem: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    var state: DOLyricsItemState
+}
+
+// MARK: - Main View (DOMainViewController replica)
+
+struct DOMainView: View {
     @EnvironmentObject private var mgr: laramgr
     @EnvironmentObject private var server: LiveLogServer
+    @EnvironmentObject private var themeStore: DOThemeStore
     @ObservedObject private var logger = globallogger
 
     @State private var showSettings = false
@@ -216,11 +183,17 @@ struct MainView: View {
     @State private var busy = false
     @State private var expandLog = false
     @State private var stepText = ""
+    @State private var lyricsItems: [DOLyricsItem] = []
+    @State private var showRawConsoleInLog = false
 
     private var allReady: Bool { mgr.dsready && mgr.vfsready && mgr.sbxready && mgr.rcready }
     private var anyRunning: Bool { mgr.dsrunning || mgr.vfsrunning || mgr.sbxrunning || mgr.rcrunning }
     private var isWorking: Bool { busy || anyRunning }
     private var logVisible: Bool { expandLog || isWorking }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    }
 
     private var buttonTitle: String {
         if isWorking { return "Jailbreaking…" }
@@ -232,200 +205,278 @@ struct MainView: View {
     private var statusLine: String {
         if isWorking {
             if !stepText.isEmpty { return stepText }
-            if mgr.dsrunning { return mgr.dsstatus.isEmpty ? "Running exploit…" : mgr.dsstatus }
+            if mgr.dsrunning { return mgr.dsstatus.isEmpty ? "Exploiting Kernel…" : mgr.dsstatus }
             if mgr.vfsrunning { return "Initializing VFS…" }
-            if mgr.sbxrunning { return "Escaping sandbox…" }
+            if mgr.sbxrunning { return "Escaping Sandbox…" }
             if mgr.rcrunning { return "Starting RemoteCall…" }
             return "Working…"
         }
-        if allReady { return "Ready · R/W · VFS · SBX · RemoteCall" }
+        if allReady { return "Jailbroken · R/W · VFS · SBX · RemoteCall" }
         if mgr.dsready { return "Kernel R/W ready" }
-        return "Not ready"
+        return "Ready to jailbreak"
     }
 
     private var statusColor: Color {
-        if isWorking { return Color.yellow }
-        if allReady { return RedTheme.ready }
+        if isWorking { return DOTheme.working }
+        if allReady { return DOTheme.ready }
         return Color.white.opacity(0.45)
     }
 
     var body: some View {
         ZStack {
-            AppBackground()
+            DOBackgroundView(themeStore: themeStore)
 
             VStack(alignment: .leading, spacing: 0) {
-                header
-                    .padding(.top, 8)
+                headerView
+                    .padding(.top, DOGlobalAppearance.isSmallDevice ? 14 : 26)
 
                 if !logVisible {
-                    actionMenu
-                        .padding(.top, 26)
+                    actionMenuView
+                        .padding(.top, DOGlobalAppearance.isSmallDevice ? 22 : 30)
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: -12)),
+                            removal: .opacity.combined(with: .offset(y: -18))
+                        ))
                 }
 
                 if logVisible {
-                    logCard
+                    expandedLogView
                         .padding(.top, 20)
                         .frame(maxHeight: .infinity)
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .bottom)),
+                            removal: .opacity
+                        ))
                 } else {
                     Spacer(minLength: 16)
                 }
 
                 jailbreakButton
                     .padding(.top, 16)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, DOGlobalAppearance.isSmallDevice ? 12 : 10)
             }
-            .padding(.horizontal, 30)
+            .padding(.horizontal, DOGlobalAppearance.horizontalMargin)
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: logVisible)
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            DOSettingsSheet()
+                .environmentObject(mgr)
                 .environmentObject(server)
+                .environmentObject(themeStore)
         }
         .sheet(isPresented: $showResearch) {
-            ResearchView()
+            DOResearchSheet()
+                .environmentObject(mgr)
+                .environmentObject(themeStore)
         }
         .sheet(isPresented: $showLogs) {
-            LogSheet(logger: logger)
+            DOLogSheet(logger: logger)
+                .environmentObject(themeStore)
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+    // MARK: DOHeaderView
+
+    private var headerView: some View {
+        let theme = themeStore.current
+        return VStack(alignment: .leading, spacing: 3) {
             Text("Tsush1ma")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .foregroundStyle(RedTheme.text)
-                .padding(.bottom, 4)
+                .font(.system(size: DOGlobalAppearance.isSmallDevice ? 30 : 34, weight: .bold, design: .rounded))
+                .tracking(-0.4)
+                .foregroundStyle(DOTheme.text)
+                .shadow(color: theme.titleShadow ? .black.opacity(0.45) : .clear, radius: theme.titleShadow ? 10 : 0, y: 2)
+                .padding(.bottom, 2)
+
+            Text("iOS \(UIDevice.current.systemVersion) · \(awSysctlString("hw.machine")) · v\(appVersion)")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(DOTheme.text.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
             HStack(spacing: 6) {
                 Circle()
                     .fill(statusColor)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6.5, height: 6.5)
                 Text(statusLine)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(RedTheme.text)
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundStyle(DOTheme.textDim)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
             }
-
-            Text("iOS \(UIDevice.current.systemVersion) · \(awSysctlString("hw.machine")) · data-only toolkit")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(RedTheme.textDim)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            .padding(.top, 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var actionMenu: some View {
+    // MARK: DOActionMenuView
+
+    private var actionMenuView: some View {
         VStack(spacing: 0) {
-            menuRow("Settings", icon: "gearshape", chevron: true, enabled: true) {
+            DOActionMenuRow(title: "Settings", icon: "gearshape", showsChevron: true, enabled: true) {
                 showSettings = true
             }
             menuSeparator
-            menuRow("Research", icon: "waveform.path.ecg", chevron: true, enabled: true) {
+            DOActionMenuRow(title: "Research", icon: "waveform.path.ecg", showsChevron: true, enabled: true) {
                 showResearch = true
             }
             menuSeparator
-            menuRow("Live Logs", icon: "terminal", chevron: true, enabled: true) {
+            DOActionMenuRow(title: "Live Logs", icon: "terminal", showsChevron: true, enabled: true) {
                 showLogs = true
             }
             menuSeparator
-            menuRow("Restart SpringBoard", icon: "arrow.clockwise", chevron: false, enabled: mgr.dsready || mgr.vfsready) {
+            DOActionMenuRow(title: "Restart SpringBoard", icon: "arrow.clockwise", showsChevron: false, enabled: mgr.dsready || mgr.vfsready) {
                 mgr.respring()
             }
             menuSeparator
-            menuRow("Safe Unload", icon: "power", chevron: false, enabled: mgr.dsready || mgr.vfsready || mgr.sbxready || mgr.rcready) {
+            DOActionMenuRow(title: "Safe Unload", icon: "power", showsChevron: false, enabled: mgr.dsready || mgr.vfsready || mgr.sbxready || mgr.rcready) {
                 mgr.safeUnload()
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 5)
-        .menuCard()
+        .padding(.vertical, 4)
+        .doMenuCard(cornerRadius: 14)
         .frame(maxWidth: .infinity)
     }
 
     private var menuSeparator: some View {
         Rectangle()
-            .fill(RedTheme.separator)
-            .frame(height: 1)
-            .padding(.horizontal, 10)
+            .fill(DOTheme.separator)
+            .frame(height: 1.0 / UIScreen.main.scale)
+            .padding(.horizontal, 6)
     }
 
-    private func menuRow(_ title: String, icon: String, chevron: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 22, alignment: .center)
-                Text(title)
-                    .font(.system(size: 16, weight: .regular))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 6)
-                if chevron {
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(RedTheme.textDim)
+    // MARK: DOLyricsLogView + DODebugLogView
+
+    private var expandedLogView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    modeChip("Lyrics", active: !showRawConsoleInLog) {
+                        withAnimation(.easeInOut(duration: 0.18)) { showRawConsoleInLog = false }
+                    }
+                    modeChip("Console", active: showRawConsoleInLog) {
+                        withAnimation(.easeInOut(duration: 0.18)) { showRawConsoleInLog = true }
+                    }
                 }
-            }
-            .foregroundStyle(RedTheme.text)
-            .frame(height: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-    }
+                .padding(3)
+                .background(Color.white.opacity(0.08), in: Capsule())
 
-    private var logCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(RedTheme.textDim)
-                Text("LOG")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(RedTheme.textDim)
                 Spacer()
+
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { expandLog.toggle() }
+                    DOGlobalAppearance.haptic(.light)
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        expandLog = false
+                    }
                 } label: {
-                    Image(systemName: expandLog ? "chevron.down" : "chevron.up")
+                    Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(RedTheme.textDim)
-                        .frame(width: 30, height: 24)
+                        .foregroundStyle(DOTheme.textDim)
+                        .frame(width: 30, height: 26)
+                        .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 4)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(logger.logs.suffix(200).enumerated()), id: \.offset) { idx, line in
-                            Text(line)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(RedTheme.text.opacity(0.78))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(idx)
+            .padding(.horizontal, 2)
+
+            if showRawConsoleInLog {
+                rawConsoleList
+            } else {
+                lyricsLogList
+            }
+        }
+        .padding(14)
+        .doMenuCard(cornerRadius: 14)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func modeChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? Color.white : DOTheme.textDim)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(active ? Color.white.opacity(0.18) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var lyricsLogList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if lyricsItems.isEmpty {
+                        DOLyricsRow(
+                            item: DOLyricsItem(
+                                title: allReady ? "Jailbroken" : "Ready to start",
+                                state: allReady ? .completed : .active
+                            )
+                        )
+                    } else {
+                        ForEach(lyricsItems) { item in
+                            DOLyricsRow(item: item)
+                                .id(item.id)
+                                .transition(.opacity.combined(with: .offset(y: 8)))
                         }
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 4)
                 }
-                .onChange(of: logger.logs.count) { _ in
-                    let last = logger.logs.suffix(200).count
-                    if last > 0 {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            proxy.scrollTo(last - 1, anchor: .bottom)
-                        }
+                .padding(.vertical, 18)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.08),
+                        .init(color: .black, location: 0.90),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .onChange(of: lyricsItems.count) { _ in
+                if let last = lyricsItems.last {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
             }
         }
-        .padding(12)
-        .menuCard()
-        .frame(maxWidth: .infinity)
     }
+
+    private var rawConsoleList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2.5) {
+                    ForEach(Array(logger.logs.suffix(250).enumerated()), id: \.offset) { idx, line in
+                        Text(line)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(DOTheme.text.opacity(0.80))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(idx)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+            }
+            .onChange(of: logger.logs.count) { _ in
+                let last = logger.logs.suffix(250).count
+                if last > 0 {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(last - 1, anchor: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: DOJailbreakButton
 
     private var jailbreakButton: some View {
         Button {
@@ -434,37 +485,67 @@ struct MainView: View {
             HStack(spacing: 10) {
                 if isWorking {
                     ProgressView()
-                        .tint(RedTheme.text)
+                        .tint(DOTheme.text)
+                    Text(buttonTitle)
+                        .font(.system(size: 16, weight: .medium))
                 } else {
                     Image(systemName: allReady ? "lock.open.fill" : "lock.open")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 15, weight: .medium))
                     Text(buttonTitle)
-                        .font(.system(size: 16, weight: .regular))
+                        .font(.system(size: 16, weight: .medium))
                 }
             }
-            .foregroundStyle(RedTheme.text)
-            .frame(maxWidth: .infinity, minHeight: 62)
-            .menuCard()
+            .foregroundStyle(DOTheme.text)
+            .frame(maxWidth: .infinity, minHeight: DOGlobalAppearance.jailbreakButtonHeight)
+            .doMenuCard(cornerRadius: 14)
         }
-        .buttonStyle(.plain)
-        .disabled(isWorking || allReady)
-        .opacity(isWorking ? 0.85 : 1)
+        .buttonStyle(DOPressableButtonStyle())
+        .disabled(isWorking)
+        .opacity(isWorking ? 0.88 : 1.0)
+    }
+
+    // MARK: Jailbreak Chain & Lyrics Step Helpers
+
+    private func pushStep(_ title: String) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            for idx in lyricsItems.indices where lyricsItems[idx].state == .active {
+                lyricsItems[idx].state = .completed
+            }
+            lyricsItems.append(DOLyricsItem(title: title, state: .active))
+            stepText = title
+        }
+    }
+
+    private func completeLastStep(failed: Bool = false) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            if let last = lyricsItems.indices.last {
+                lyricsItems[last].state = failed ? .failed : .completed
+            }
+        }
     }
 
     private func jailbreakTapped() {
+        DOGlobalAppearance.haptic(.medium)
         if allReady {
-            expandLog = true
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                expandLog.toggle()
+            }
             return
         }
         busy = true
         expandLog = true
+        showRawConsoleInLog = false
+        lyricsItems.removeAll()
+
         if !mgr.dsready {
-            stepText = "Running exploit…"
+            pushStep("Exploiting Kernel")
             offsets_init()
             mgr.run { ok in
                 if ok {
+                    self.completeLastStep(failed: false)
                     self.chainAfterExploit()
                 } else {
+                    self.completeLastStep(failed: true)
                     self.finishChain()
                 }
             }
@@ -474,21 +555,30 @@ struct MainView: View {
     }
 
     private func chainAfterExploit() {
-        stepText = "Initializing VFS…"
+        pushStep("Initializing Environment")
         mgr.vfsinit { _ in
             if self.mgr.vfsready {
-                self.stepText = "Escaping sandbox…"
+                self.completeLastStep(failed: false)
+                self.pushStep("Elevating Privileges")
                 self.mgr.sbxescape { _ in
                     if self.mgr.sbxready {
-                        self.stepText = "Starting RemoteCall…"
+                        self.completeLastStep(failed: false)
+                        self.pushStep("Starting RemoteCall")
                         self.mgr.rcinit(process: "SpringBoard") { _ in
+                            self.completeLastStep(failed: !self.mgr.rcready)
+                            if self.allReady {
+                                self.pushStep("Jailbroken")
+                                self.completeLastStep(failed: false)
+                            }
                             self.finishChain()
                         }
                     } else {
+                        self.completeLastStep(failed: true)
                         self.finishChain()
                     }
                 }
             } else {
+                self.completeLastStep(failed: true)
                 self.finishChain()
             }
         }
@@ -500,30 +590,118 @@ struct MainView: View {
     }
 }
 
-// MARK: - Log sheet
+// MARK: - Dopamine Reusable Components
 
-struct LogSheet: View {
+private struct DOActionMenuRow: View {
+    let title: String
+    let icon: String
+    let showsChevron: Bool
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            DOGlobalAppearance.haptic(.light)
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 22, alignment: .center)
+                Text(title)
+                    .font(.system(size: 16, weight: .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                if showsChevron {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DOTheme.textDim)
+                }
+            }
+            .foregroundStyle(DOTheme.text)
+            .frame(height: DOGlobalAppearance.menuRowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(DOPressableButtonStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1.0 : 0.38)
+    }
+}
+
+private struct DOLyricsRow: View {
+    let item: DOLyricsItem
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                switch item.state {
+                case .active:
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(0.85)
+                case .completed:
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(DOTheme.ready.opacity(0.85))
+                case .failed:
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(DOTheme.failed)
+                }
+            }
+            .frame(width: 22, height: 22, alignment: .center)
+
+            Text(item.title)
+                .font(.system(size: item.state == .active ? 19 : 15, weight: item.state == .active ? .bold : .medium, design: .rounded))
+                .foregroundStyle(
+                    item.state == .failed
+                    ? DOTheme.failed
+                    : Color.white.opacity(item.state == .active ? 1.0 : 0.45)
+                )
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct DOPressableButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Log Sheet (DODebugLogView modal)
+
+struct DOLogSheet: View {
     @ObservedObject var logger: Logger
+    @EnvironmentObject private var themeStore: DOThemeStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ZStack {
-                AppBackground()
+                DOBackgroundView(themeStore: themeStore)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
+                        LazyVStack(alignment: .leading, spacing: 2.5) {
                             ForEach(logger.logs.indices, id: \.self) { idx in
                                 Text(logger.logs[idx])
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(RedTheme.text.opacity(0.82))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(DOTheme.text.opacity(0.86))
                                     .textSelection(.enabled)
                                     .id(idx)
                             }
                         }
-                        .padding(16)
+                        .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .doMenuCard(cornerRadius: 14)
+                    .padding(16)
                     .onChange(of: logger.logs.count) { count in
                         if count > 0 {
                             proxy.scrollTo(count - 1, anchor: .bottom)
@@ -531,12 +709,21 @@ struct LogSheet: View {
                     }
                 }
             }
-            .navigationTitle("Live log")
+            .navigationTitle("Live Logs")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        UIPasteboard.general.string = logger.logs.joined(separator: "\n")
+                        DOGlobalAppearance.haptic(.light)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .foregroundStyle(DOTheme.text)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(RedTheme.text)
+                        .foregroundStyle(DOTheme.text)
                 }
             }
         }
@@ -544,11 +731,12 @@ struct LogSheet: View {
     }
 }
 
-// MARK: - Settings
+// MARK: - Settings Sheet (DOSettingsController replica)
 
-struct SettingsView: View {
+struct DOSettingsSheet: View {
     @EnvironmentObject private var mgr: laramgr
     @EnvironmentObject private var server: LiveLogServer
+    @EnvironmentObject private var themeStore: DOThemeStore
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("keepAlive") private var keepAlive: Bool = false
@@ -560,82 +748,194 @@ struct SettingsView: View {
     private var build: String { awSysctlString("kern.osversion") }
 
     var body: some View {
+        let theme = themeStore.current
         NavigationStack {
-            Form {
-                Section("Device") {
-                    row("Machine", machine)
-                    row("Build", build)
-                    row("Signed profile", lara_profile_ready() ? "ready" : "missing")
-                    row("Profile source", String(cString: lara_profile_selected_source()))
-                }
+            ZStack {
+                DOBackgroundView(themeStore: themeStore)
 
-                Section("Environment") {
-                    row("Kernel R/W", mgr.dsready ? "ready" : (mgr.dsrunning ? "running…" : "not ready"))
-                    row("VFS overwrite", mgr.vfsready ? "ready" : "not ready")
-                    row("Sandbox escape", mgr.sbxready ? "ready" : "not ready")
-                    row("RemoteCall (SpringBoard)", mgr.rcready ? "ready" : "not ready")
-                    Button("Restart SpringBoard") {
-                        mgr.respring()
-                    }
-                    .disabled(!mgr.dsready && !mgr.vfsready)
-                }
+                ScrollView {
+                    VStack(spacing: 18) {
+                        settingsSection("CUSTOMIZATION") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(DOTheme.allThemes.enumerated()), id: \.element.id) { idx, t in
+                                    Button {
+                                        DOGlobalAppearance.haptic(.light)
+                                        withAnimation(.easeInOut(duration: 0.25)) {
+                                            themeStore.selectedKey = t.key
+                                        }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Circle()
+                                                .fill(t.accentColor)
+                                                .frame(width: 14, height: 14)
+                                                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                                            Text(t.name)
+                                                .font(.system(size: 15, weight: .regular))
+                                                .foregroundStyle(DOTheme.text)
+                                            Spacer()
+                                            if theme.key == t.key {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .foregroundStyle(theme.accentColor)
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .frame(height: 46)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
 
-                Section("Live log server") {
-                    row("Status", server.statusText)
-                    row("Address", server.addressText)
-                    Toggle("Keep awake (background audio)", isOn: $keepAlive)
-                        .onChange(of: keepAlive) { on in
-                            if kaenabled != on {
-                                toggleka()
+                                    if idx < DOTheme.allThemes.count - 1 {
+                                        cardDivider
+                                    }
+                                }
                             }
                         }
-                }
 
-                Section("Kernelcache / offsets") {
-                    row("Kernelcache", kcState ? "present" : "missing")
-                    row("Offsets", mgr.hasOffsets ? "ready" : "not ready")
-                    Button {
-                        fetchAndResolve()
-                    } label: {
-                        HStack {
-                            Text(fetchingKC ? "Fetching kernelcache…" : (kcState ? "Resolve offsets from kernelcache" : "Fetch kernelcache"))
-                            Spacer()
-                            if fetchingKC { ProgressView() }
+                        settingsSection("DEVICE") {
+                            VStack(spacing: 0) {
+                                settingsRow("Machine", machine)
+                                cardDivider
+                                settingsRow("Build", build)
+                                cardDivider
+                                settingsRow("Signed profile", lara_profile_ready() ? "ready" : "missing")
+                                cardDivider
+                                settingsRow("Profile source", String(cString: lara_profile_selected_source()))
+                            }
+                        }
+
+                        settingsSection("ENVIRONMENT") {
+                            VStack(spacing: 0) {
+                                settingsRow("Kernel R/W", mgr.dsready ? "ready" : (mgr.dsrunning ? "running…" : "not ready"))
+                                cardDivider
+                                settingsRow("VFS overwrite", mgr.vfsready ? "ready" : "not ready")
+                                cardDivider
+                                settingsRow("Sandbox escape", mgr.sbxready ? "ready" : "not ready")
+                                cardDivider
+                                settingsRow("RemoteCall (SpringBoard)", mgr.rcready ? "ready" : "not ready")
+                                cardDivider
+                                Button {
+                                    DOGlobalAppearance.haptic(.light)
+                                    mgr.respring()
+                                } label: {
+                                    HStack {
+                                        Text("Restart SpringBoard")
+                                            .foregroundStyle(theme.accentColor)
+                                        Spacer()
+                                        Image(systemName: "arrow.clockwise")
+                                            .foregroundStyle(theme.accentColor)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 46)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!mgr.dsready && !mgr.vfsready)
+                                .opacity((mgr.dsready || mgr.vfsready) ? 1.0 : 0.4)
+                            }
+                        }
+
+                        settingsSection("LIVE LOG SERVER") {
+                            VStack(spacing: 0) {
+                                settingsRow("Status", server.statusText)
+                                cardDivider
+                                settingsRow("Address", server.addressText)
+                                cardDivider
+                                Toggle("Keep awake (background audio)", isOn: $keepAlive)
+                                    .tint(theme.accentColor)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 48)
+                                    .onChange(of: keepAlive) { on in
+                                        if kaenabled != on {
+                                            toggleka()
+                                        }
+                                    }
+                            }
+                        }
+
+                        settingsSection("KERNELCACHE / OFFSETS") {
+                            VStack(spacing: 0) {
+                                settingsRow("Kernelcache", kcState ? "present" : "missing")
+                                cardDivider
+                                settingsRow("Offsets", mgr.hasOffsets ? "ready" : "not ready")
+                                cardDivider
+                                Button {
+                                    fetchAndResolve()
+                                } label: {
+                                    HStack {
+                                        Text(fetchingKC ? "Fetching kernelcache…" : (kcState ? "Resolve offsets from kernelcache" : "Fetch kernelcache"))
+                                            .foregroundStyle(theme.accentColor)
+                                        Spacer()
+                                        if fetchingKC {
+                                            ProgressView().tint(.white)
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 46)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(fetchingKC || !mgr.dsready)
+                                .opacity((!fetchingKC && mgr.dsready) ? 1.0 : 0.4)
+                                if !kcMessage.isEmpty {
+                                    cardDivider
+                                    Text(kcMessage)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(DOTheme.textDim)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                }
+                            }
                         }
                     }
-                    .disabled(fetchingKC || !mgr.dsready)
-                    if !kcMessage.isEmpty {
-                        Text(kcMessage)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(AppBackground())
-            .tint(RedTheme.accent)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(RedTheme.text)
+                        .foregroundStyle(DOTheme.text)
                 }
             }
         }
         .preferredColorScheme(.dark)
     }
 
-    private func row(_ title: String, _ value: String) -> some View {
+    private func settingsSection<Content: View>(_ header: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(header)
+                .font(.system(size: 11.5, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(DOTheme.textDim)
+                .padding(.horizontal, 12)
+            content()
+                .doMenuCard(cornerRadius: 14)
+        }
+    }
+
+    private func settingsRow(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
+                .font(.system(size: 15))
+                .foregroundStyle(DOTheme.text)
             Spacer(minLength: 12)
             Text(value)
                 .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DOTheme.textDim)
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+    }
+
+    private var cardDivider: some View {
+        Rectangle()
+            .fill(DOTheme.separator)
+            .frame(height: 1.0 / UIScreen.main.scale)
+            .padding(.leading, 16)
     }
 
     private func fetchAndResolve() {
@@ -664,10 +964,11 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Research (SPTM / AMFI / TrustCache experiments)
+// MARK: - Research Sheet (Kernel R/W & XPF)
 
-struct ResearchView: View {
+struct DOResearchSheet: View {
     @EnvironmentObject private var mgr: laramgr
+    @EnvironmentObject private var themeStore: DOThemeStore
     @ObservedObject private var logger = globallogger
     @Environment(\.dismiss) private var dismiss
 
@@ -678,88 +979,163 @@ struct ResearchView: View {
     @State private var working = false
 
     var body: some View {
+        let theme = themeStore.current
         NavigationStack {
-            Form {
-                Section("Kernel R/W console") {
-                    TextField("Address (hex, 0x...)", text: $addressText)
-                        .font(.system(size: 13, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Value (hex, 0x...)", text: $valueText)
-                        .font(.system(size: 13, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    HStack {
-                        Button("Read64") { readConsole(width: 64) }
-                        Button("Write64") { writeConsole(width: 64) }
-                    }
-                    HStack {
-                        Button("Read32") { readConsole(width: 32) }
-                        Button("Write32") { writeConsole(width: 32) }
-                    }
-                    if !resultText.isEmpty {
-                        Text(resultText)
-                            .font(.system(size: 11, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
-                .disabled(!mgr.dsready)
+            ZStack {
+                DOBackgroundView(themeStore: themeStore)
 
-                Section("Kernelcache / XPF") {
-                    HStack {
-                        Text("Kernelcache")
-                        Spacer()
-                        Text(kcState ? "present" : "missing")
-                            .foregroundStyle(.secondary)
-                    }
-                    Button {
-                        fetchKC()
-                    } label: {
-                        HStack {
-                            Text("Fetch kernelcache")
-                            Spacer()
-                            if working { ProgressView() }
+                ScrollView {
+                    VStack(spacing: 18) {
+                        researchSection("KERNEL R/W CONSOLE") {
+                            VStack(spacing: 10) {
+                                TextField("Address (hex, 0x...)", text: $addressText)
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(11)
+                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                TextField("Value (hex, 0x...)", text: $valueText)
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(11)
+                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                HStack(spacing: 10) {
+                                    rwButton("Read64", color: theme.accentColor) { readConsole(width: 64) }
+                                    rwButton("Write64", color: theme.accentColor) { writeConsole(width: 64) }
+                                }
+                                HStack(spacing: 10) {
+                                    rwButton("Read32", color: .white.opacity(0.85)) { readConsole(width: 32) }
+                                    rwButton("Write32", color: .white.opacity(0.85)) { writeConsole(width: 32) }
+                                }
+
+                                if !resultText.isEmpty {
+                                    Text(resultText)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(DOTheme.text)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(10)
+                                        .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                            }
+                            .padding(14)
+                            .disabled(!mgr.dsready)
+                            .opacity(mgr.dsready ? 1.0 : 0.45)
                         }
-                    }
-                    .disabled(working || !mgr.dsready)
-                    Button("Dump XPF items to log") {
-                        working = true
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            _ = aw_xpf_dump_items()
-                            DispatchQueue.main.async {
-                                kcState = aw_kcache_present()
-                                working = false
+
+                        researchSection("KERNELCACHE / XPF") {
+                            VStack(spacing: 0) {
+                                HStack {
+                                    Text("Kernelcache")
+                                    Spacer()
+                                    Text(kcState ? "present" : "missing")
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(DOTheme.textDim)
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(height: 46)
+
+                                Rectangle().fill(DOTheme.separator).frame(height: 1.0 / UIScreen.main.scale).padding(.leading, 16)
+
+                                Button {
+                                    fetchKC()
+                                } label: {
+                                    HStack {
+                                        Text("Fetch kernelcache")
+                                            .foregroundStyle(theme.accentColor)
+                                        Spacer()
+                                        if working { ProgressView().tint(.white) }
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 46)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(working || !mgr.dsready)
+                                .opacity((!working && mgr.dsready) ? 1.0 : 0.4)
+
+                                Rectangle().fill(DOTheme.separator).frame(height: 1.0 / UIScreen.main.scale).padding(.leading, 16)
+
+                                Button {
+                                    working = true
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        _ = aw_xpf_dump_items()
+                                        DispatchQueue.main.async {
+                                            kcState = aw_kcache_present()
+                                            working = false
+                                        }
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text("Dump XPF items to log")
+                                            .foregroundStyle(theme.accentColor)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 46)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(working || !kcState)
+                                .opacity((!working && kcState) ? 1.0 : 0.4)
                             }
                         }
-                    }
-                    .disabled(working || !kcState)
-                    Text("Dump prints all XPF items: trust cache / pmap / code-signing symbols and their kernel addresses. See log.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
 
-                Section("Log tail") {
-                    let tail = Array(logger.logs.suffix(40))
-                    ForEach(Array(tail.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 10, design: .monospaced))
-                            .textSelection(.enabled)
+                        researchSection("LOG TAIL") {
+                            let tail = Array(logger.logs.suffix(40))
+                            LazyVStack(alignment: .leading, spacing: 2.5) {
+                                ForEach(Array(tail.enumerated()), id: \.offset) { _, line in
+                                    Text(line)
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(DOTheme.text.opacity(0.82))
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(AppBackground())
-            .tint(RedTheme.accent)
             .navigationTitle("Research")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(RedTheme.text)
+                        .foregroundStyle(DOTheme.text)
                 }
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func researchSection<Content: View>(_ header: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(header)
+                .font(.system(size: 11.5, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(DOTheme.textDim)
+                .padding(.horizontal, 12)
+            content()
+                .doMenuCard(cornerRadius: 14)
+        }
+    }
+
+    private func rwButton(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            DOGlobalAppearance.haptic(.light)
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func readConsole(width: Int) {
