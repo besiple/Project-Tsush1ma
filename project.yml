@@ -1,4 +1,4 @@
-name: AltWorld
+name: Tsush1ma
 options:
   bundleIdPrefix: dev.besiple
   deploymentTarget:
@@ -7,37 +7,37 @@ options:
   minimumXcodeGenVersion: "2.38.0"
 
 targets:
-  AltWorld:
+  Tsush1ma:
     type: application
     platform: iOS
     sources:
-      - path: lara
+      - path: src
         excludes:
           - Info.plist
-          - lara-Bridging-Header.h
+          - Tsush1ma-Bridging-Header.h
           - lib/libxpf.dylib
           - lib/libgrabkernel2.dylib
-      - path: lara/lib/libxpf.dylib
+      - path: src/lib/libxpf.dylib
         buildPhase:
           copyFiles:
             destination: frameworks
         attributes: [CodeSignOnCopy, RemoveHeadersOnCopy]
-      - path: lara/lib/libgrabkernel2.dylib
+      - path: src/lib/libgrabkernel2.dylib
         buildPhase:
           copyFiles:
             destination: frameworks
         attributes: [CodeSignOnCopy, RemoveHeadersOnCopy]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.besiple.altworld
-        PRODUCT_NAME: AltWorld
-        INFOPLIST_FILE: lara/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: dev.besiple.projecttsush1ma
+        PRODUCT_NAME: Tsush1ma
+        INFOPLIST_FILE: src/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
-        SWIFT_OBJC_BRIDGING_HEADER: lara/lara-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: src/Tsush1ma-Bridging-Header.h
         SWIFT_VERSION: "5.0"
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -47,18 +47,18 @@ targets:
         ONLY_ACTIVE_ARCH: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        CODE_SIGN_ENTITLEMENTS: Config/lara.entitlements
+        CODE_SIGN_ENTITLEMENTS: Config/Tsush1ma.entitlements
         HEADER_SEARCH_PATHS:
           - "$(inherited)"
-          - "$(PROJECT_DIR)/lara"
-          - "$(PROJECT_DIR)/lara/kexploit"
-          - "$(PROJECT_DIR)/lara/kexploit/pe"
-          - "$(PROJECT_DIR)/lara/kexploit/TaskRop"
-          - "$(PROJECT_DIR)/lara/lib/choma"
-          - "$(PROJECT_DIR)/lara/headers"
+          - "$(PROJECT_DIR)/src"
+          - "$(PROJECT_DIR)/src/kexploit"
+          - "$(PROJECT_DIR)/src/kexploit/pe"
+          - "$(PROJECT_DIR)/src/kexploit/TaskRop"
+          - "$(PROJECT_DIR)/src/lib/choma"
+          - "$(PROJECT_DIR)/src/headers"
         LIBRARY_SEARCH_PATHS:
           - "$(inherited)"
-          - "$(PROJECT_DIR)/lara/lib"
+          - "$(PROJECT_DIR)/src/lib"
         OTHER_LDFLAGS:
           - "$(inherited)"
           - "-framework"
