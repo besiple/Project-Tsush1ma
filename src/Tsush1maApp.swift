@@ -2,7 +2,7 @@
 //  Tsush1maApp.swift
 //  Tsush1ma
 //
-//  Samurai-themed shell around the lara-f2 data-only exploit toolkit.
+//  Dopamine-style shell (red theme) around the lara-f2 data-only exploit toolkit.
 //
 
 import SwiftUI
@@ -42,87 +42,54 @@ func awParseHex(_ text: String) -> UInt64? {
     return UInt64(s, radix: 16)
 }
 
-// MARK: - Samurai theme
+// MARK: - Red theme (Dopamine "Blood Sky" style)
 
-enum SamuraiTheme {
-    static let ink = Color(red: 0.045, green: 0.045, blue: 0.085)
-    static let indigo = Color(red: 0.075, green: 0.080, blue: 0.165)
-    static let crimson = Color(red: 0.72, green: 0.09, blue: 0.10)
-    static let brightRed = Color(red: 0.93, green: 0.22, blue: 0.15)
-    static let gold = Color(red: 0.90, green: 0.72, blue: 0.36)
-    static let paper = Color(red: 0.96, green: 0.93, blue: 0.88)
-    static let ready = Color(red: 0.42, green: 0.85, blue: 0.55)
+enum RedTheme {
+    /// Translucent dark red used for cards and the main button.
+    static let menuFill = Color(red: 0.34, green: 0.03, blue: 0.03).opacity(0.58)
+    static let separator = Color.white.opacity(0.18)
+    static let text = Color.white
+    static let textDim = Color.white.opacity(0.6)
+    static let accent = Color(red: 0.96, green: 0.26, blue: 0.20)
+    static let ready = Color(red: 0.45, green: 0.88, blue: 0.55)
 }
 
-struct SamuraiBackground: View {
+struct AppBackground: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [SamuraiTheme.indigo, SamuraiTheme.ink, Color.black],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            // Rising red sun
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [SamuraiTheme.brightRed.opacity(0.95), SamuraiTheme.crimson.opacity(0.55), .clear],
-                        center: .center,
-                        startRadius: 10,
-                        endRadius: 230
-                    )
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                Image("Background")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+                Color(red: 0.05, green: 0.01, blue: 0.01).opacity(0.28)
+                LinearGradient(
+                    colors: [.clear, Color.black.opacity(0.55)],
+                    startPoint: .center,
+                    endPoint: .bottom
                 )
-                .frame(width: 420, height: 420)
-                .offset(y: -230)
-
-            // Gold ring around the sun
-            Circle()
-                .stroke(SamuraiTheme.gold.opacity(0.30), lineWidth: 1.5)
-                .frame(width: 300, height: 300)
-                .offset(y: -230)
-
-            // Brush-like diagonal blade accent
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [.clear, SamuraiTheme.gold.opacity(0.10), .clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: 120, height: 1000)
-                .rotationEffect(.degrees(32))
-                .offset(x: 110, y: 80)
-
-            LinearGradient(
-                colors: [.clear, Color.black.opacity(0.55)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
+            }
         }
         .ignoresSafeArea()
     }
 }
 
-struct GlassCard: ViewModifier {
-    var cornerRadius: CGFloat = 20
+struct MenuCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.38))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(RedTheme.menuFill)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(SamuraiTheme.gold.opacity(0.22), lineWidth: 1)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
 extension View {
-    func glassCard(cornerRadius: CGFloat = 20) -> some View {
-        modifier(GlassCard(cornerRadius: cornerRadius))
+    func menuCard() -> some View {
+        modifier(MenuCard())
     }
 }
 
@@ -236,7 +203,7 @@ struct Tsush1maApp: App {
     }
 }
 
-// MARK: - Main view
+// MARK: - Main view (Dopamine layout, red theme)
 
 struct MainView: View {
     @EnvironmentObject private var mgr: laramgr
@@ -252,15 +219,18 @@ struct MainView: View {
 
     private var allReady: Bool { mgr.dsready && mgr.vfsready && mgr.sbxready && mgr.rcready }
     private var anyRunning: Bool { mgr.dsrunning || mgr.vfsrunning || mgr.sbxrunning || mgr.rcrunning }
+    private var isWorking: Bool { busy || anyRunning }
+    private var logVisible: Bool { expandLog || isWorking }
 
     private var buttonTitle: String {
+        if isWorking { return "Jailbreaking…" }
         if allReady { return "Jailbroken" }
         if mgr.dsready { return "Initialize" }
         return "Jailbreak"
     }
 
     private var statusLine: String {
-        if busy || anyRunning {
+        if isWorking {
             if !stepText.isEmpty { return stepText }
             if mgr.dsrunning { return mgr.dsstatus.isEmpty ? "Running exploit…" : mgr.dsstatus }
             if mgr.vfsrunning { return "Initializing VFS…" }
@@ -273,30 +243,38 @@ struct MainView: View {
         return "Not ready"
     }
 
-    private var isWorking: Bool { busy || anyRunning }
+    private var statusColor: Color {
+        if isWorking { return Color.yellow }
+        if allReady { return RedTheme.ready }
+        return Color.white.opacity(0.45)
+    }
 
     var body: some View {
         ZStack {
-            SamuraiBackground()
+            AppBackground()
 
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
-                    .padding(.top, 16)
+                    .padding(.top, 8)
 
-                statusCard
-
-                Spacer(minLength: 0)
-
-                if expandLog || isWorking {
-                    logCard
+                if !logVisible {
+                    actionMenu
+                        .padding(.top, 26)
                 }
 
-                actionGrid
+                if logVisible {
+                    logCard
+                        .padding(.top, 20)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 16)
+                }
 
                 jailbreakButton
-                    .padding(.bottom, 8)
+                    .padding(.top, 16)
+                    .padding(.bottom, 6)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 30)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
@@ -311,128 +289,131 @@ struct MainView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [SamuraiTheme.brightRed, SamuraiTheme.crimson],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 84, height: 84)
-                    .overlay(Circle().stroke(SamuraiTheme.gold, lineWidth: 2))
-                    .shadow(color: SamuraiTheme.crimson.opacity(0.7), radius: 18, y: 4)
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 38, weight: .bold))
-                    .foregroundStyle(SamuraiTheme.paper)
-            }
-            .padding(.top, 6)
-
+        VStack(alignment: .leading, spacing: 2) {
             Text("Tsush1ma")
-                .font(.system(size: 36, weight: .heavy, design: .serif))
-                .tracking(2)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [SamuraiTheme.paper, SamuraiTheme.gold],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundStyle(RedTheme.text)
+                .padding(.bottom, 4)
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 7, height: 7)
+                Text(statusLine)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(RedTheme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+
             Text("iOS \(UIDevice.current.systemVersion) · \(awSysctlString("hw.machine")) · data-only toolkit")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(SamuraiTheme.paper.opacity(0.6))
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(RedTheme.textDim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var statusCard: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(isWorking ? Color.yellow : (allReady ? SamuraiTheme.ready : SamuraiTheme.paper.opacity(0.35)))
-                    .frame(width: 8, height: 8)
-                    .shadow(color: (isWorking ? Color.yellow : SamuraiTheme.ready).opacity(0.7), radius: 4)
-                Text(statusLine)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SamuraiTheme.paper.opacity(0.9))
+    private var actionMenu: some View {
+        VStack(spacing: 0) {
+            menuRow("Settings", icon: "gearshape", chevron: true, enabled: true) {
+                showSettings = true
+            }
+            menuSeparator
+            menuRow("Research", icon: "waveform.path.ecg", chevron: true, enabled: true) {
+                showResearch = true
+            }
+            menuSeparator
+            menuRow("Live Logs", icon: "terminal", chevron: true, enabled: true) {
+                showLogs = true
+            }
+            menuSeparator
+            menuRow("Restart SpringBoard", icon: "arrow.clockwise", chevron: false, enabled: mgr.dsready || mgr.vfsready) {
+                mgr.respring()
+            }
+            menuSeparator
+            menuRow("Safe Unload", icon: "power", chevron: false, enabled: mgr.dsready || mgr.vfsready || mgr.sbxready || mgr.rcready) {
+                mgr.safeUnload()
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 5)
+        .menuCard()
+        .frame(maxWidth: .infinity)
+    }
+
+    private var menuSeparator: some View {
+        Rectangle()
+            .fill(RedTheme.separator)
+            .frame(height: 1)
+            .padding(.horizontal, 10)
+    }
+
+    private func menuRow(_ title: String, icon: String, chevron: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 22, alignment: .center)
+                Text(title)
+                    .font(.system(size: 16, weight: .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Spacer()
-                if isWorking {
-                    ProgressView()
-                        .tint(SamuraiTheme.gold)
-                        .scaleEffect(0.8)
+                Spacer(minLength: 6)
+                if chevron {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(RedTheme.textDim)
                 }
             }
-
-            HStack(spacing: 8) {
-                statusPill("R/W", ready: mgr.dsready)
-                statusPill("VFS", ready: mgr.vfsready)
-                statusPill("SBX", ready: mgr.sbxready)
-                statusPill("RC", ready: mgr.rcready)
-            }
+            .foregroundStyle(RedTheme.text)
+            .frame(height: 56)
+            .contentShape(Rectangle())
         }
-        .padding(14)
-        .glassCard(cornerRadius: 18)
-    }
-
-    private func statusPill(_ label: String, ready: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: ready ? "checkmark.seal.fill" : "seal")
-                .font(.system(size: 10, weight: .bold))
-            Text(label)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-        }
-        .foregroundStyle(ready ? SamuraiTheme.gold : SamuraiTheme.paper.opacity(0.4))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(ready ? SamuraiTheme.gold.opacity(0.14) : Color.white.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(ready ? SamuraiTheme.gold.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
     }
 
     private var logCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "terminal.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(SamuraiTheme.gold)
-                Text("CONSOLE")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
-                    .foregroundStyle(SamuraiTheme.gold.opacity(0.8))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(RedTheme.textDim)
+                Text("LOG")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(RedTheme.textDim)
                 Spacer()
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { expandLog.toggle() }
                 } label: {
                     Image(systemName: expandLog ? "chevron.down" : "chevron.up")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(SamuraiTheme.paper.opacity(0.7))
-                        .frame(width: 28, height: 22)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(RedTheme.textDim)
+                        .frame(width: 30, height: 24)
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal, 4)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(logger.logs.suffix(120).enumerated()), id: \.offset) { idx, line in
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(logger.logs.suffix(200).enumerated()), id: \.offset) { idx, line in
                             Text(line)
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundStyle(SamuraiTheme.paper.opacity(0.72))
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(RedTheme.text.opacity(0.78))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(idx)
                         }
                     }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
                 }
-                .frame(height: 120)
                 .onChange(of: logger.logs.count) { _ in
-                    let last = logger.logs.suffix(120).count
+                    let last = logger.logs.suffix(200).count
                     if last > 0 {
                         withAnimation(.easeOut(duration: 0.15)) {
                             proxy.scrollTo(last - 1, anchor: .bottom)
@@ -442,46 +423,8 @@ struct MainView: View {
             }
         }
         .padding(12)
-        .glassCard(cornerRadius: 16)
-    }
-
-    private var actionGrid: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                actionTile("Settings", icon: "gearshape.fill") { showSettings = true }
-                actionTile("Research", icon: "waveform.path.ecg") { showResearch = true }
-                actionTile("Logs", icon: "terminal.fill") { showLogs = true }
-            }
-            HStack(spacing: 10) {
-                actionTile("Respring", icon: "arrow.clockwise") {
-                    mgr.respring()
-                }
-                .disabled(!mgr.dsready && !mgr.vfsready)
-                .opacity((mgr.dsready || mgr.vfsready) ? 1 : 0.45)
-                actionTile("Unload", icon: "power") {
-                    mgr.safeUnload()
-                }
-                .disabled(!mgr.dsready && !mgr.vfsready && !mgr.sbxready && !mgr.rcready)
-                .opacity((mgr.dsready || mgr.vfsready || mgr.sbxready || mgr.rcready) ? 1 : 0.45)
-            }
-        }
-    }
-
-    private func actionTile(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SamuraiTheme.gold)
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SamuraiTheme.paper.opacity(0.9))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 62)
-            .glassCard(cornerRadius: 14)
-        }
-        .buttonStyle(.plain)
+        .menuCard()
+        .frame(maxWidth: .infinity)
     }
 
     private var jailbreakButton: some View {
@@ -491,38 +434,21 @@ struct MainView: View {
             HStack(spacing: 10) {
                 if isWorking {
                     ProgressView()
-                        .tint(SamuraiTheme.paper)
+                        .tint(RedTheme.text)
                 } else {
-                    Image(systemName: allReady ? "checkmark.seal.fill" : "bolt.fill")
-                        .font(.system(size: 18, weight: .bold))
+                    Image(systemName: allReady ? "lock.open.fill" : "lock.open")
+                        .font(.system(size: 14, weight: .medium))
                     Text(buttonTitle)
-                        .font(.system(size: 21, weight: .heavy, design: .serif))
-                        .tracking(1)
+                        .font(.system(size: 16, weight: .regular))
                 }
             }
-            .foregroundStyle(SamuraiTheme.paper)
+            .foregroundStyle(RedTheme.text)
             .frame(maxWidth: .infinity, minHeight: 62)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: allReady
-                                ? [SamuraiTheme.gold.opacity(0.55), SamuraiTheme.crimson.opacity(0.6)]
-                                : [SamuraiTheme.brightRed, SamuraiTheme.crimson, Color(red: 0.35, green: 0.03, blue: 0.06)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(SamuraiTheme.gold.opacity(allReady ? 0.8 : 0.55), lineWidth: 1.5)
-            )
-            .shadow(color: (allReady ? SamuraiTheme.gold : SamuraiTheme.crimson).opacity(0.55), radius: 14, y: 5)
+            .menuCard()
         }
         .buttonStyle(.plain)
         .disabled(isWorking || allReady)
-        .opacity(isWorking ? 0.8 : 1)
+        .opacity(isWorking ? 0.85 : 1)
     }
 
     private func jailbreakTapped() {
@@ -583,19 +509,19 @@ struct LogSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                SamuraiBackground()
+                AppBackground()
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 1) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(logger.logs.indices, id: \.self) { idx in
                                 Text(logger.logs[idx])
                                     .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(SamuraiTheme.paper.opacity(0.85))
+                                    .foregroundStyle(RedTheme.text.opacity(0.82))
                                     .textSelection(.enabled)
                                     .id(idx)
                             }
                         }
-                        .padding(14)
+                        .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .onChange(of: logger.logs.count) { count in
@@ -610,7 +536,7 @@ struct LogSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(SamuraiTheme.gold)
+                        .foregroundStyle(RedTheme.text)
                 }
             }
         }
@@ -686,14 +612,14 @@ struct SettingsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(SamuraiBackground())
-            .tint(SamuraiTheme.gold)
+            .background(AppBackground())
+            .tint(RedTheme.accent)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(SamuraiTheme.gold)
+                        .foregroundStyle(RedTheme.text)
                 }
             }
         }
@@ -822,14 +748,14 @@ struct ResearchView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(SamuraiBackground())
-            .tint(SamuraiTheme.gold)
+            .background(AppBackground())
+            .tint(RedTheme.accent)
             .navigationTitle("Research")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(SamuraiTheme.gold)
+                        .foregroundStyle(RedTheme.text)
                 }
             }
         }
