@@ -29,14 +29,13 @@ Jailbreak-исследование для личного iPhone 13 (iPhone14,5),
 
 ## Структура
 
-- `lara/` — исходники приложения (Swift + ObjC), имя оставлено, чтобы не ломать сотни путей и C-символов.
-- `lara/kexploit/` — эксплойт, kread/kwrite, оффсеты, sbx, VFS, TaskRop.
+- `src/` — исходники приложения (Swift + ObjC). C-символы (`lara_*`, `aw_*`, `ds_*`, `sbx_*`) оставлены как есть.
+- `src/kexploit/` — эксплойт, kread/kwrite, оффсеты, sbx, VFS, TaskRop.
 - `Config/Tsush1ma.entitlements`, `project.yml`, `.github/workflows/build-ipa.yml` — сборка.
 - `research/profile-24A446.json` — подписанный профиль оффсетов для 24A446.
 - `research/ctl_client.py` — Python-клиент к `/ctl/kread*`, `/ctl/kwrite*`, `/status.json`.
 
-Важно: `PRODUCT_BUNDLE_IDENTIFIER` оставлен `dev.besiple.altworld`, чтобы установка обновляла
-существующее приложение и не теряла кэш подписанного профиля (иначе `profileReady=false`).
+Bundle id: `dev.besiple.projecttsush1ma` (новая установка отдельным приложением, профиль качается заново).
 
 ## Новый репозиторий: Project Tsush1ma
 
