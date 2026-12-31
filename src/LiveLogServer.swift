@@ -165,6 +165,9 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/execdiag":
             globallogger.log("[ctl] execdiag")
             ctlExecDiag(query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/audittest":
+            globallogger.log("[ctl] audittest")
+            ctlAuditTest { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/xpf", "/ctl/xpf":
             globallogger.log("[ctl] research xpf dump")
             ctlXpfDump { obj in self.sendJSON(connection, obj) }
@@ -562,6 +565,24 @@ final class LiveLogServer: ObservableObject {
             }
             res["diag"] = String(cString: diag)
             DispatchQueue.main.async { reply(res) }
+        }
+    }
+
+    private func ctlAuditTest(_ reply: @escaping ([String: Any]) -> Void) {
+        guard laramgr.shared.dsready else {
+            reply(["ok": false, "error": "exploit not ready"])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var buf = [CChar](repeating: 0, count: 2048)
+            _ = sbx_audittest(&buf, buf.count)
+            let text = String(cString: buf)
+            if let data = text.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                DispatchQueue.main.async { reply(obj) }
+            } else {
+                DispatchQueue.main.async { reply(["ok": false, "raw": text]) }
+            }
         }
     }
 
