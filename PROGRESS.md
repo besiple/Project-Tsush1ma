@@ -93,6 +93,17 @@ Bundle id: `dev.besiple.projecttsush1ma` (новая установка отде
 
 ## Тупики (не тратить время)
 
+- `audittest`: `/ctl/audittest` вернул `getflagsRc=-1 getflagsErrno=78 (EINVAL)` и `setflagsRc=-1 errno=78`,
+  `asid=0`, `ucred` не меняется. Процесс не в audit-сессии, `auditon` не создаёт новый cred.
+- Подмена `thread->t_tro` на RW-копию: **нельзя**, будет panic.
+  В XNU `get_thread_ro()` вызывает `zone_require_ro(ZONE_ID_THREAD_RO, ...)` и проверяет `tro_owner == th`;
+  `kauth_cred_get()` и `current_cached_proc_cred_update()` на каждом syscall зовут `current_thread_ro()`
+  (проверенную версию). Живая проверка PTE: `thread_ro`/`proc_ro`/`ucred`/`label`/`sandbox` — AP=2 (RO),
+  RW-страницы (scratch, ext-узлы) — AP=0. `sandbox` тоже в RO-странице (AP=2).
+  `terra`-копия в scratch не пройдёт `from_ro_map()`.
+- `kauth_cred_proc_update` (`setuid`/`setgid`/`settid`) берёт `cur_cred` из `proc_ro->p_ucred`,
+  а не из `thread_ro`; `settid` дополнительно требует `proc_suser` (root).
+
 - Прямой kwrite в RO-зоны/код (в т.ч. в `thread_ro`/`proc_ro`/`ucred`/`mac_label`): panic.
 - Подмена указателей `t_tro`/`p_proc_ro` на копию: panic из-за `zone_require_ro` и обратных ссылок.
 - `mac_proc_enforce=0`, `mac_vnode_enforce=0`: не работают в релизе.
@@ -147,6 +158,10 @@ Bundle id: `dev.besiple.projecttsush1ma` (новая установка отде
 
 ## Журнал изменений
 
+- 2027-01-01: добавлен `/ctl/rcspawn?cmd=...` — RemoteCall на `launchd` (uid 0, без sandbox),
+  `posix_spawn("/bin/sh", "-c", cmd)`. Вывод команды пишется в `Documents/rcroot.txt` и возвращается в JSON.
+  Код: `src/kexploit/rctest.m` (`lara_rclaunchd_spawn`), `src/LiveLogServer.swift` (`ctlRcSpawn`).
+  Цель — проверить запуск `/bin/sh` из контекста launchd (обход sandbox и AMFI через системный бинарь).
 - 2027-01-01: исправлен краш на старте после переустановки (новый контейнер → нет `Documents/kernelcache`).
   `resolvekernoffsets()` в `src/kexploit/offsets.m` теперь проверяет наличие файла до вызова XPF
   (раньше `emergencyfixfunctiontobereplacedlateronquestionmark()` звал XPF с несуществующим путём →
