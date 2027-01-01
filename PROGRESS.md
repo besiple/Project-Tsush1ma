@@ -147,6 +147,11 @@ Bundle id: `dev.besiple.projecttsush1ma` (новая установка отде
 
 ## Журнал изменений
 
+- 2027-01-01: исправлен краш на старте после переустановки (новый контейнер → нет `Documents/kernelcache`).
+  `resolvekernoffsets()` в `src/kexploit/offsets.m` теперь проверяет наличие файла до вызова XPF
+  (раньше `emergencyfixfunctiontobereplacedlateronquestionmark()` звал XPF с несуществующим путём →
+  SIGSEGV в `libxpf fat_init_from_memory_stream`). При отсутствии файла возвращает false, приложение стартует.
+
 - 2026-12-31: проект скопирован в `Tsush1ma/`, переименованы отображаемое имя/таргет/схема/сборка/IPA
   (бандл ID сохранён), `AltWorldApp.swift` → `Tsush1maApp.swift`, entitlements → `Config/Tsush1ma.entitlements`.
   Добавлен этот журнал и папка `research/`.
