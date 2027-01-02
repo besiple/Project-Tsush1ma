@@ -11,37 +11,31 @@ int tsush_helper_entry(int argc, char **argv) {
     FILE *f = outPath ? fopen(outPath, "w") : NULL;
     if (!f) return 2;
 
-    fprintf(f, "helper uid=%d euid=%d gid=%d egid=%d pid=%d cmd=%s
-",
+    fprintf(f, "helper uid=%d euid=%d gid=%d egid=%d pid=%d cmd=%s\n",
             getuid(), geteuid(), getgid(), getegid(), getpid(), cmd);
 
     errno = 0;
     int mkr = mkdir("/var/jb", 0755);
     int mkerr = errno;
-    fprintf(f, "mkdir /var/jb ret=%d errno=%d
-", mkr, mkerr);
+    fprintf(f, "mkdir /var/jb ret=%d errno=%d\n", mkr, mkerr);
 
     const char *tp = "/var/tsush1ma_root_test.txt";
     errno = 0;
     FILE *tf = fopen(tp, "w");
     int terr = errno;
     if (tf) {
-        fprintf(tf, "root test ok uid=%d euid=%d pid=%d
-", getuid(), geteuid(), getpid());
+        fprintf(tf, "root test ok uid=%d euid=%d pid=%d\n", getuid(), geteuid(), getpid());
         fflush(tf);
         fsync(fileno(tf));
         fclose(tf);
-        fprintf(f, "write %s ok
-", tp);
+        fprintf(f, "write %s ok\n", tp);
         struct stat st;
         if (stat(tp, &st) == 0) {
-            fprintf(f, "stat uid=%d gid=%d size=%lld mode=0%o
-",
+            fprintf(f, "stat uid=%d gid=%d size=%lld mode=0%o\n",
                     st.st_uid, st.st_gid, (long long)st.st_size, st.st_mode & 07777);
         }
     } else {
-        fprintf(f, "write %s failed errno=%d
-", tp, terr);
+        fprintf(f, "write %s failed errno=%d\n", tp, terr);
     }
 
     fflush(f);
