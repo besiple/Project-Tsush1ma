@@ -44,6 +44,21 @@ func awParseHex(_ text: String) -> UInt64? {
 }
 
 @main
+enum Tsush1maLauncher {
+    static func main() {
+        let args = CommandLine.arguments
+        if args.count >= 4 && args[1] == "--rootcmd" {
+            let rc = args[2].withCString { outP in
+                args[3].withCString { cmdP in
+                    lara_rootcmd_run(outP, cmdP)
+                }
+            }
+            _exit(rc)
+        }
+        Tsush1maApp.main()
+    }
+}
+
 struct Tsush1maApp: App {
     @StateObject private var mgr = laramgr.shared
     @StateObject private var server = LiveLogServer()
