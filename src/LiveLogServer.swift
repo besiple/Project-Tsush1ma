@@ -171,6 +171,9 @@ final class LiveLogServer: ObservableObject {
         case "/ctl/rcspawn":
             globallogger.log("[ctl] rcspawn")
             ctlRcSpawn(query) { obj in self.sendJSON(connection, obj) }
+        case "/ctl/txm":
+            globallogger.log("[ctl] txm")
+            ctlTxm(query) { obj in self.sendJSON(connection, obj) }
         case "/ctl/research/xpf", "/ctl/xpf":
             globallogger.log("[ctl] research xpf dump")
             ctlXpfDump { obj in self.sendJSON(connection, obj) }
@@ -601,6 +604,26 @@ final class LiveLogServer: ObservableObject {
             let text = String(cString: buf)
             DispatchQueue.main.async {
                 reply(["ok": true, "rc": Int(rc), "output": text])
+            }
+        }
+    }
+
+    private func ctlTxm(_ query: [String: String], _ reply: @escaping ([String: Any]) -> Void) {
+        guard laramgr.shared.dsready else {
+            reply(["ok": false, "error": "exploit not ready"])
+            return
+        }
+        let apply = (query["apply"] ?? "") == "1"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            let dst = docs.appendingPathComponent("rc_df_tc_test").path
+            var buf = [CChar](repeating: 0, count: 8192)
+            let rc = dst.withCString { p in
+                txm_tc_diag("/bin/df", p, apply ? 1 : 0, &buf, buf.count)
+            }
+            let text = String(cString: buf)
+            DispatchQueue.main.async {
+                reply(["ok": true, "rc": Int(rc), "action": apply ? "apply" : "diag", "output": text])
             }
         }
     }

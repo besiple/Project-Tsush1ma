@@ -158,6 +158,15 @@ Bundle id: `dev.besiple.projecttsush1ma` (новая установка отде
 
 ## Журнал изменений
 
+- 2027-01-02: добавлен обход TXM/trustcache (первая попытка) — `src/kexploit/txm_tc.m` (`txm_tc_diag`), endpoint `/ctl/txm` (`?apply=1` для записи).
+  - TXM runtime base берётся из `SPTMArgs -> *(SPTMArgs) + 0x60 (debug header) -> +0x20`.
+  - `txm_trustcache_root` = TXM+0x1c400; ячейка головы списка = `*(root+0x20)` (на этом буте TXM+0x84c18, значение 0 — список пуст).
+  - `txm_developer_mode_storage` = TXM+0x84db4 (значение 1, не пишем).
+  - Тестовый бинарь: копия `/bin/df` с изменённым байтом в identifier CodeDirectory (страницы не меняются, cdhash новый, не в trust cache).
+  - Фейковая нода trustcache (struct 0x28: next=0, type=5, fileptr=+0x28; файл v1 {version=1, uuid, length=1, entry{cdhash,hash_type,flags}}) пишется в zero-padding TXM RW страницы TXM+0x1c5b0 и вставляется в список (пустой список → пишем head storage).
+  - В `/ctl/rcspawn` после `unspawn` добавлен `tcspawn` через launchd (rc_df_tc_test).
+  - Синтаксис txm_tc.m и rctest.m проверен clang; Swift проверяется только в CI.
+
 - 2027-01-01: добавлен `/ctl/rcspawn?cmd=...` — RemoteCall на `launchd` (uid 0, без sandbox),
   `posix_spawn("/bin/sh", "-c", cmd)`. Вывод команды пишется в `Documents/rcroot.txt` и возвращается в JSON.
   Код: `src/kexploit/rctest.m` (`lara_rclaunchd_spawn`), `src/LiveLogServer.swift` (`ctlRcSpawn`).

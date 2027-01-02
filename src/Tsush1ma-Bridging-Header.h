@@ -18,6 +18,7 @@
 #import "rc.h"
 #import "RemoteCall.h"
 #import "rctest.h"
+#import "txm_tc.h"
 #import "decrypt.h"
 #import "persistence.h"
 #import "ota.h"
