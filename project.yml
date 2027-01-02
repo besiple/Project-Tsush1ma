@@ -15,6 +15,7 @@ targets:
         excludes:
           - Info.plist
           - Tsush1ma-Bridging-Header.h
+          - roothelper.c
           - lib/libxpf.dylib
           - lib/libgrabkernel2.dylib
       - path: src/lib/libxpf.dylib
