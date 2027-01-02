@@ -613,17 +613,35 @@ final class LiveLogServer: ObservableObject {
             reply(["ok": false, "error": "exploit not ready"])
             return
         }
-        let apply = (query["apply"] ?? "") == "1"
+        let step = query["step"] ?? ""
+        let mode: Int32
+        let action: String
+        switch step {
+        case "node":
+            mode = 1
+            action = "node"
+        case "link":
+            mode = 2
+            action = "link"
+        default:
+            if (query["apply"] ?? "") == "1" {
+                mode = 3
+                action = "apply"
+            } else {
+                mode = 0
+                action = "diag"
+            }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let dst = docs.appendingPathComponent("rc_df_tc_test").path
             var buf = [CChar](repeating: 0, count: 8192)
             let rc = dst.withCString { p in
-                txm_tc_diag("/bin/df", p, apply ? 1 : 0, &buf, buf.count)
+                txm_tc_diag("/bin/df", p, mode, &buf, buf.count)
             }
             let text = String(cString: buf)
             DispatchQueue.main.async {
-                reply(["ok": true, "rc": Int(rc), "action": apply ? "apply" : "diag", "output": text])
+                reply(["ok": true, "rc": Int(rc), "action": action, "output": text])
             }
         }
     }
