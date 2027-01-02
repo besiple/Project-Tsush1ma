@@ -18,7 +18,7 @@
 
 ## Что это
 
-Jailbreak-исследование для личного iPhone 13 (iPhone14,5), iOS 26.1, build 24A446.
+Jailbreak-исследование для личного iPhone 13 (iPhone14,5), iOS 27.0.1, build 24A446.
 Основа: data-only kernel R/W (lara-f2, ANE-эксплойт), песочница обойдена,
 есть RemoteCall (инжект вызовов в SpringBoard), VFS-примитивы, HTTP-сервер логов на порту 8899.
 
