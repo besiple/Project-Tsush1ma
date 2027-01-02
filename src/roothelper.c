@@ -5,7 +5,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 
-int main(int argc, char **argv) {
+int tsush_helper_main(int argc, char **argv) {
     const char *outPath = argc > 1 ? argv[1] : NULL;
     const char *cmd = argc > 2 ? argv[2] : "";
     FILE *f = outPath ? fopen(outPath, "w") : NULL;
