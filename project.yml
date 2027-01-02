@@ -40,6 +40,7 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         SWIFT_OBJC_BRIDGING_HEADER: src/Tsush1ma-Bridging-Header.h
         SWIFT_VERSION: "5.0"
+        GCC_PREPROCESSOR_DEFINITIONS: "TSUSH1MA_IN_APP=1 $(inherited)"
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
