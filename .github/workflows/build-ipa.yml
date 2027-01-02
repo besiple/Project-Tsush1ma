@@ -37,6 +37,12 @@ jobs:
           cd /tmp/XPF
           git checkout 9e12b8faa7444f6fe7f699aec6b6c96d151455d3 2>&1 | tee -a /tmp/ci-build.log
           git submodule update --init --recursive --depth 1 2>&1 | tee -a /tmp/ci-build.log
+          # Fix img4lib LZFSE decompression: COMPRESSION_LZFSE_SMALL (0x891) is not
+          # a valid libcompression algorithm, so sptm/txm.img4 failed to decode
+          # ("Failed to load / decompress SPTM"). Use COMPRESSION_LZFSE and accept
+          # any decoded length in (0, usize].
+          perl -0pi -e 's/scratch_buffer, COMPRESSION_LZFSE_SMALL\)/scratch_buffer, COMPRESSION_LZFSE)/g; s/if \(outlen != usize\) \{\n\s*goto freebuf;\n\s*\}/if (outlen == 0 || outlen > usize) {\n            goto freebuf;\n        }/' external/img4lib/libvfs/vfs_lzfse.c 2>&1 | tee -a /tmp/ci-build.log
+          grep -n "COMPRESSION_LZFSE\|outlen == 0" external/img4lib/libvfs/vfs_lzfse.c 2>&1 | tee -a /tmp/ci-build.log
           make output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
           ls -l output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
           install_name_tool -id @rpath/libxpf.dylib output/ios/libxpf.dylib 2>&1 | tee -a /tmp/ci-build.log
