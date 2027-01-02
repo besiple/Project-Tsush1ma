@@ -80,6 +80,8 @@ jobs:
             test -f "$APP_PATH/Frameworks/libxpf.dylib"
             test -f "$APP_PATH/Frameworks/libgrabkernel2.dylib"
             ls "$APP_PATH"/*.hwx
+            clang -target arm64e-apple-ios16.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -O2 -o "$APP_PATH/Tsush1maHelper" src/roothelper.c
+            ldid -SConfig/Tsush1ma.entitlements "$APP_PATH/Tsush1maHelper"
             ldid -SConfig/Tsush1ma.entitlements "$APP_PATH/Tsush1ma"
             echo "--- entitlements ---"
             ldid -e "$APP_PATH/Tsush1ma" | head -60
